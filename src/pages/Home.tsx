@@ -4,6 +4,7 @@ import { BookingSheet } from '../components/BookingSheet';
 import { CourtGrid, cellStates, markFetched, type Pick } from '../components/CourtGrid';
 import { Empty, ErrorBox } from '../components/Sheet';
 import { Rally, glowMove } from '../components/Rally';
+import { ClubMap } from '../components/ClubMap';
 import { useApp } from '../ctx';
 import { errText, fmtTime, hoursText, localDate, useLoad, usePoll, type Availability, type Club } from '../lib';
 import { LOCALE, t } from '../i18n';
@@ -112,15 +113,18 @@ export function Home() {
 
       {club.address && (
         <section id="find" className="section wrap" aria-labelledby="find-title" style={{ scrollMarginTop: 68, paddingTop: 0 }}>
-          <div className="card br find">
-            <div>
-              <h2 id="find-title">{club.address}</h2>
-              {hoursText(club) && <p className="muted" style={{ marginTop: 10 }}>{t('Open daily, {h}', { h: hoursText(club) })}</p>}
+          <div className={`card br find ${club.maps_url ? 'has-map' : ''}`}>
+            <div className="find-info">
+              <div>
+                <h2 id="find-title">{club.address}</h2>
+                {hoursText(club) && <p className="muted" style={{ marginTop: 10 }}>{t('Open daily, {h}', { h: hoursText(club) })}</p>}
+              </div>
+              <div className="row" style={{ gap: 10 }}>
+                {club.maps_url && <a className="btn primary" href={club.maps_url} target="_blank" rel="noreferrer">{t('Open in Maps')}</a>}
+                {club.phone && <a className="btn" href={`tel:${club.phone.replace(/\s/g, '')}`}>{club.phone}</a>}
+              </div>
             </div>
-            <div className="row" style={{ gap: 10 }}>
-              {club.maps_url && <a className="btn primary" href={club.maps_url} target="_blank" rel="noreferrer">{t('Open in Maps')}</a>}
-              {club.phone && <a className="btn" href={`tel:${club.phone.replace(/\s/g, '')}`}>{club.phone}</a>}
-            </div>
+            {club.maps_url && <ClubMap mapsUrl={club.maps_url} label={club.name} />}
           </div>
         </section>
       )}

@@ -54,6 +54,10 @@ it should feel like a sports broadcast graphic, not a generic app.
 - The footer sits at the bottom of short pages (`#root` is a flex column). Phone layout overrides go at the **end** of `styles.css`.
 - Design for every width: phone (bottom nav bar), tablet, laptop timeline (≥980px), wide desk (minimap labels ≥1320px).
 
+## Map
+
+The address card carries a small map (`ClubMap.tsx`): OpenStreetMap tiles, toned grayscale-inverted to black, a faint volt grid, a volt ball pin with crosshair and ping. Keep the `© OpenStreetMap` credit (their licence requires it). Coordinates come from `maps_url` (`query=lat,lng`).
+
 ## Art
 
 Logos and illustrations are AI-generated images in `public/brand` (prompts in `BRAND-PROMPTS.md`), never drawn in CSS.

@@ -99,6 +99,9 @@ export const TL_MORE: Record<string, string> = {
   'Needs review': 'Kailangang i-review',
   'Finished': 'Tapos',
 
+  // map
+  'Open {place} in Maps': 'Buksan ang {place} sa Maps',
+
   // help
   'Help': 'Tulong',
   'How do I book?': 'Paano mag-book?',

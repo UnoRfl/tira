@@ -22,6 +22,11 @@ export const TL_MORE: Record<string, string> = {
   '{n} bookings get cancelled and emailed.': '{n} booking ang maka-cancel at ie-email.',
   'Let this slot go?': 'Bitawan ang slot na ito?',
 
+  'Your {fee} reservation fee won’t be refunded. Refunds stop {t} before the game.': 'Hindi na maibabalik ang {fee} na reservation fee mo. Hanggang {t} bago ang laro lang ang refund.',
+  'Your {fee} reservation fee will be refunded.': 'Ibabalik ang {fee} na reservation fee mo.',
+  'I understand I lose {fee}': 'Naiintindihan kong mawawala ang {fee}',
+  'Cancel and lose {fee}': 'I-cancel at mawala ang {fee}',
+
   // reasons (player)
   'Change of plans': 'Nagbago ang plano',
   'Not enough players': 'Kulang ang players',

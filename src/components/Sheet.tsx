@@ -66,15 +66,19 @@ export type AskOpts = {
   title: string; body?: ReactNode; ok: string; cancel?: string;
   /** quick-pick reasons; the field stays optional and free to type */
   reasons?: string[]; danger?: boolean;
+  /** a highlighted line (money lost, etc.) */ warn?: ReactNode;
+  /** they must tick this before the OK button works */ mustTick?: string;
 };
 
 /** Confirm step for anything that cancels, removes or frees a court. Resolves the reason ('' = none) or null. */
 export function ConfirmSheet({ opts, onDone }: { opts: AskOpts; onDone: (reason: string | null) => void }) {
   const [reason, setReason] = useState('');
+  const [ticked, setTicked] = useState(false);
   return (
     <Sheet onClose={() => onDone(null)} title={opts.title}>
       <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); onDone(reason.trim()); }}>
         {opts.body && <div className="muted">{opts.body}</div>}
+        {opts.warn && <div className="note warn"><span>{opts.warn}</span></div>}
         {opts.reasons && (
           <div className="stack" style={{ gap: 10 }}>
             <label className="field"><span>{t('Reason (optional)')}</span>
@@ -88,9 +92,10 @@ export function ConfirmSheet({ opts, onDone }: { opts: AskOpts; onDone: (reason:
             </div>
           </div>
         )}
+        {opts.mustTick && <label className="check"><input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /><span>{opts.mustTick}</span></label>}
         <div className="row confirm-row">
           <button type="button" className="btn grow" onClick={() => onDone(null)}>{opts.cancel ?? t('Keep it')}</button>
-          <button className={`btn grow ${opts.danger === false ? 'primary' : 'ink-btn'}`} autoFocus={!opts.reasons}>{opts.ok}</button>
+          <button className={`btn grow ${opts.danger === false ? 'primary' : 'ink-btn'}`} autoFocus={!opts.reasons && !opts.mustTick} disabled={!!opts.mustTick && !ticked}>{opts.ok}</button>
         </div>
       </form>
     </Sheet>

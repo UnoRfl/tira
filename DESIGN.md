@@ -48,7 +48,7 @@ it should feel like a sports broadcast graphic, not a generic app.
 
 ## Behaviour rules
 
-- Anything that cancels, removes, rejects, voids or frees a court goes through `ask()` (the confirm sheet). Cancels and rejections offer quick-pick reasons (`REASONS` in `lib.ts`); the reason is always optional and free text.
+- Anything that cancels, removes, rejects, voids or frees a court goes through `ask()` (the confirm sheet). Cancels and rejections offer quick-pick reasons (`REASONS` in `lib.ts`); the reason is always optional and free text. If the action costs the customer money (cancelling a paid fee inside the no-refund window), the sheet shows the amount in a `warn` note and needs a `mustTick` box before the button works; the button names the loss ("Cancel and lose ₱250").
 - Sheets render through a portal (`Sheet.tsx`), so they cover the screen and scroll on every page.
 - `html { scrollbar-gutter: stable }` stops tabs and sheets from shifting the page sideways. Keep it.
 - The footer sits at the bottom of short pages (`#root` is a flex column). Phone layout overrides go at the **end** of `styles.css`.

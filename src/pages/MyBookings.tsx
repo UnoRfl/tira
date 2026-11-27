@@ -35,11 +35,18 @@ export function MyBookings() {
   const dayPart = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString(LOCALE, { ...o, timeZone: club.timezone });
 
   async function cancel(b: Booking) {
-    const keep = b.dp_status === 'verified' && now > new Date(b.start).getTime() - (club.dp?.refund_min ?? 1440) * 60e3;
+    const fee = b.dp_cents ?? 0;
+    const before = club.dp?.refund_min ?? 2880;
+    // paid and inside the no-refund window: they lose the fee, so say it plainly and make them tick it
+    const lose = b.dp_status === 'verified' && fee > 0 && Date.now() > new Date(b.start).getTime() - before * 60e3;
+    const back = fee > 0 && !lose && (b.dp_status === 'verified' || b.dp_status === 'submitted');
     const reason = await ask({
       title: t('Cancel booking?'),
-      body: t('Cancel {court} at {time}?', { court: b.court_name, time: fmtTime(b.start) }) + (keep ? ' ' + t('Your {fee} won’t be refunded (less than {t} before).', { fee: peso(b.dp_cents ?? 0), t: ahead(club.dp?.refund_min ?? 1440) }) : ''),
-      reasons: REASONS.player.map((x) => t(x)), ok: t('Cancel booking'),
+      body: t('Cancel {court} at {time}?', { court: b.court_name, time: fmtTime(b.start) }),
+      warn: lose ? t('Your {fee} reservation fee won’t be refunded. Refunds stop {t} before the game.', { fee: peso(fee), t: ahead(before) })
+        : back ? t('Your {fee} reservation fee will be refunded.', { fee: peso(fee) }) : undefined,
+      mustTick: lose ? t('I understand I lose {fee}', { fee: peso(fee) }) : undefined,
+      reasons: REASONS.player.map((x) => t(x)), ok: lose ? t('Cancel and lose {fee}', { fee: peso(fee) }) : t('Cancel booking'),
     });
     if (reason === null) return;
     setBusyId(b.id);

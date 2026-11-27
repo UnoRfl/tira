@@ -59,7 +59,8 @@ export function Home() {
       <div className="over">
       <div className="ticker" role="status" aria-label={ticker.join('. ')}>
         <div className="ticker-run" aria-hidden>
-          {[0, 1].map((k) => ticker.map((x, i) => <span key={`${k}-${i}`}>{x} <i>✕</i></span>))}
+          {/* two identical halves, each long enough to cover an ultrawide screen, so the -50% loop never shows a gap */}
+          {Array.from({ length: 2 * TICKER_REPEAT }, (_, k) => ticker.map((x, i) => <span key={`${k}-${i}`}>{x} <i>✕</i></span>))}
         </div>
       </div>
 
@@ -138,6 +139,9 @@ export function Home() {
 }
 
 /** Live strip under the hero: each court's state right now, then opening hours. */
+/** sets of ticker items per half of the strip (one set is ~900px wide) */
+const TICKER_REPEAT = 5;
+
 function tickerItems(av: Availability | null | undefined, club: Club): string[] {
   const hours = hoursText(club);
   const tail = hours ? [t('Open {h}', { h: hours })] : [];

@@ -241,10 +241,11 @@ select.input { appearance: none; padding-right: 40px; background-image: linear-g
 
 .over { position: relative; z-index: 2; background: var(--bg); box-shadow: 0 -24px 48px -12px rgba(0, 0, 0, .55); }
 .ticker { background: linear-gradient(90deg, #c8f169, #8eea72 50%, #5be38a); color: var(--black); overflow: hidden; white-space: nowrap; }
-.ticker-run { display: inline-flex; gap: 36px; padding: 12px 0; font: 800 1.25rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; animation: ticker 28s linear infinite; }
+.ticker-run { display: inline-flex; padding: 12px 0; font: 800 1.25rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; animation: ticker 140s linear infinite; }
+.ticker-run > span { padding-right: 36px; } /* spacing on items, not gap, so both halves are exactly equal */
 .ticker-run i { font-style: normal; opacity: .45; }
 @keyframes ticker { to { transform: translateX(-50%); } }
-@media (max-width: 760px) { .ticker-run { font-size: 1rem; gap: 24px; padding: 9px 0; } }
+@media (max-width: 760px) { .ticker-run { font-size: 1rem; padding: 9px 0; } .ticker-run > span { padding-right: 24px; } }
 
 /* ── booking section ── */
 .section { padding-block: clamp(44px, 7vw, 80px); }

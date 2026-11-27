@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, onAuthChange } from './api';
+import { LOCALE, t } from './i18n';
 
 export type Club = {
   id: string; name: string; timezone: string; currency: string;
@@ -7,6 +8,8 @@ export type Club = {
   public_window_days: number; member_window_days: number; cancel_cutoff_min: number;
   courts: { id: string; name: string }[];
   dp?: DpConfig;
+  hours?: { weekday: number; opens: string; closes: string }[];
+  address?: string; maps_url?: string; phone?: string;
 };
 export type DpConfig = {
   enabled: boolean; per_hour_cents: number; for_all: boolean; for_prime: boolean; min_minutes: number; for_strikes: boolean;
@@ -28,19 +31,19 @@ export type Booking = {
 };
 export type Me = {
   user_id: string | null; profile: boolean; role?: 'player' | 'staff' | 'owner';
-  contact?: { id: string; name: string; email: string; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; needs_consent: boolean };
+  contact?: { id: string; name: string; email: string; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; needs_consent: boolean; needs_details?: boolean };
 };
 
 export const TZ = 'Asia/Manila';
 
-export const peso = (cents: number) => '₱' + (cents / 100).toLocaleString('en-PH', { maximumFractionDigits: 0 });
+export const peso = (cents: number) => '₱' + (cents / 100).toLocaleString(LOCALE, { maximumFractionDigits: 0 });
 
 export const fmtTime = (iso: string | Date, tz = TZ) =>
-  new Intl.DateTimeFormat('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(iso));
+  new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(iso));
 export const fmtDay = (iso: string | Date, tz = TZ) =>
-  new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }).format(new Date(iso));
+  new Intl.DateTimeFormat(LOCALE, { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }).format(new Date(iso));
 export const fmtDayLong = (iso: string | Date, tz = TZ) =>
-  new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(new Date(iso));
+  new Intl.DateTimeFormat(LOCALE, { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(new Date(iso));
 
 /** YYYY-MM-DD in the club's timezone, `days` from today. */
 export function localDate(days = 0, tz = TZ): string {
@@ -62,11 +65,11 @@ const ERR: Record<string, string> = {
   banned: 'Booking paused. Please see the desk.',
   members_only: 'Members only at this time.',
   hold_expired: 'Your hold ran out. Try again.',
-  past_cutoff: 'Too close to start. Call the desk.',
+  past_cutoff: 'Too close to start to change online.',
   closed: 'The club is closed then.',
   in_the_past: 'That time has passed.',
-  bad_start: 'Pick a start on the half hour.',
-  bad_length: 'Pick 60 or 90 minutes.',
+  bad_start: 'Pick a start on the hour.',
+  bad_length: 'Pick 1 or 2 hours.',
   consent_required: 'Please accept the privacy notice.',
   staff_only: 'Staff only.',
   bad_code: 'Wrong or expired code.',
@@ -76,6 +79,8 @@ const ERR: Record<string, string> = {
   not_yours: 'That booking is not yours.',
   cannot_cancel: 'This booking can’t be cancelled.',
   name_required: 'Name needed.',
+  phone_required: 'Mobile number needed.',
+  phone_bad: 'Use a PH mobile number, like 0917 123 4567.',
   cannot_check_in: 'This booking can’t be checked in.',
   not_in_review: 'Already reviewed.',
   cannot_move: 'Only upcoming bookings can be moved.',
@@ -85,7 +90,7 @@ const ERR: Record<string, string> = {
   not_awaiting_dp: 'This booking isn’t waiting for a reservation fee.',
   nothing_to_refund: 'Already settled.',
 };
-export const errText = (e: any) => ERR[e?.code] ?? (navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.');
+export const errText = (e: any) => (ERR[e?.code] ? t(ERR[e.code]) : t(navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.'));
 
 export const uuid = () => crypto.randomUUID();
 
@@ -140,9 +145,19 @@ export function useHash(): [string, (h: string) => void] {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  held: 'On hold', awaiting_dp: 'Fee pending', confirmed: 'Booked', checked_in: 'Checked in', completed: 'Played',
-  cancelled: 'Cancelled', expired: 'Expired', no_show: 'No-show', needs_review: 'Review',
+  held: t('On hold'), awaiting_dp: t('Fee pending'), confirmed: t('Booked'), checked_in: t('Checked in'), completed: t('Played'),
+  cancelled: t('Cancelled'), expired: t('Expired'), no_show: t('No-show'), needs_review: t('Review'),
 };
+
+/** "10am–9pm daily" from the club's opening hours (or per-day when they differ). */
+export function hoursText(club: Club): string {
+  const h = club.hours ?? [];
+  if (!h.length) return '';
+  const fmt = (hm: string) => fmtTime(manilaISO('2026-01-05', hm), club.timezone).replace(':00', '').replace(/\s/g, '').toLowerCase();
+  const same = h.every((x) => x.opens === h[0].opens && x.closes === h[0].closes);
+  const span = `${fmt(h[0].opens)}–${fmt(h[0].closes)}`;
+  return same && h.length === 7 ? span : span + '*';
+}
 
 export function downloadCSV(name: string, rows: Record<string, unknown>[]) {
   if (!rows.length) return;

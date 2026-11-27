@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { errText, useSession, type Club, type Me } from './lib';
+import { t } from './i18n';
 
 type Ctx = {
   club: Club;
@@ -11,14 +12,14 @@ type Ctx = {
 const C = createContext<Ctx | null>(null);
 export const useApp = () => useContext(C)!;
 
-type Pending = { email: string; name: string; consent: boolean };
+type Pending = { email: string; name: string; phone?: string; consent: boolean };
 const readPending = (): Pending | null => { try { return JSON.parse(localStorage.getItem('pending_profile') || 'null'); } catch { return null; } };
 const clearPending = () => { try { localStorage.removeItem('pending_profile'); } catch { /* ignore */ } };
 
 // One in-flight ensure_profile at a time (the code form and the link landing can both trigger it).
 let inflight: Promise<Me> | null = null;
-export function ensureProfile(club: string, name: string, consent: boolean): Promise<Me> {
-  inflight ??= api.rpc<Me>('ensure_profile', { p_club: club, p_name: name, p_phone: null, p_consent: consent })
+export function ensureProfile(club: string, name: string, consent: boolean, phone: string | null = null): Promise<Me> {
+  inflight ??= api.rpc<Me>('ensure_profile', { p_club: club, p_name: name, p_phone: phone, p_consent: consent })
     .finally(() => { inflight = null; });
   return inflight.then((m) => { clearPending(); return m; });
 }
@@ -26,7 +27,7 @@ export function ensureProfile(club: string, name: string, consent: boolean): Pro
 export function AppProvider({ club, children }: { club: Club; children: ReactNode }) {
   const session = useSession();
   const [me, setMe] = useState<Me | null>(null);
-  const [t, setT] = useState<{ msg: string; kind: string; id: number } | null>(null);
+  const [tm, setT] = useState<{ msg: string; kind: string; id: number } | null>(null);
 
   const refreshMe = useCallback(async () => {
     const s = api.session();
@@ -34,9 +35,9 @@ export function AppProvider({ club, children }: { club: Club; children: ReactNod
     try {
       let m = await api.rpc<Me>('me');
       // Signed in by the emailed link: finish the profile with what they typed before.
-      if (!m.profile || m.contact?.needs_consent) {
+      if (!m.profile || m.contact?.needs_consent || m.contact?.needs_details) {
         const p = readPending();
-        if (p && p.consent && p.email === s.email.toLowerCase()) m = await ensureProfile(club.id, p.name, true);
+        if (p && p.consent && p.email === s.email.toLowerCase()) m = await ensureProfile(club.id, p.name, true, p.phone ?? null).catch(() => m);
       }
       setMe(m);
       return m;
@@ -50,36 +51,61 @@ export function AppProvider({ club, children }: { club: Club; children: ReactNod
     setTimeout(() => setT((x) => (x?.id === id ? null : x)), 3200);
   }, []);
 
-  const needsFinish = !!session && !!me && (!me.profile || !!me.contact?.needs_consent);
+  const needsFinish = !!session && !!me && (!me.profile || !!me.contact?.needs_consent || !!me.contact?.needs_details);
 
   return (
     <C.Provider value={{ club, me, refreshMe, toast }}>
       {children}
-      {needsFinish && <FinishProfile club={club.id} onDone={async () => { await refreshMe(); toast('You’re signed in'); }} />}
-      {t && <div className={`toast ${t.kind}`} role="status">{t.msg}</div>}
+      {needsFinish && <FinishProfile club={club.id} me={me} onDone={async () => { await refreshMe(); toast(t('You’re signed in')); }} />}
+      {tm && <div className={`toast ${tm.kind}`} role="status">{tm.msg}</div>}
     </C.Provider>
   );
 }
 
-/** Shown only when someone arrives signed in (via link) without a profile or consent. */
-function FinishProfile({ club, onDone }: { club: string; onDone: () => void }) {
-  const [name, setName] = useState('');
-  const [consent, setConsent] = useState(false);
+/** Shown when someone is signed in without a profile, consent, name or mobile number on file. */
+function FinishProfile({ club, me, onDone }: { club: string; me: Me | null; onDone: () => void }) {
+  const c = me?.contact;
+  const [name, setName] = useState(c?.name ?? '');
+  const [phone, setPhone] = useState(c?.phone ?? '');
+  const needConsent = !me?.profile || !!c?.needs_consent;
+  const [consent, setConsent] = useState(!needConsent);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   return (
     <div className="scrim">
       <form className="sheet stack" style={{ gap: 16 }} onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setErr('');
-        try { await ensureProfile(club, name, consent); onDone(); } catch (x) { setErr(errText(x)); setBusy(false); }
+        try { await ensureProfile(club, name, consent, phone); onDone(); } catch (x) { setErr(errText(x)); setBusy(false); }
       }}>
-        <div className="sheet-head"><h2>One last step</h2><button type="button" className="btn sm ghost" onClick={() => api.signOut()}>Sign out</button></div>
-        <label className="field"><span>Name</span><input className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Juan dela Cruz" /></label>
-        <label className="check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>I agree to the <a href="#/privacy" target="_blank" rel="noreferrer">privacy notice</a></span></label>
+        <div className="sheet-head"><h2>{t('One last step')}</h2><button type="button" className="btn sm ghost" onClick={() => api.signOut()}>{t('Sign out')}</button></div>
+        <ProfileFields name={name} setName={setName} phone={phone} setPhone={setPhone} />
+        {needConsent && <ConsentCheck checked={consent} onChange={setConsent} />}
         {err && <div className="note err">{err}</div>}
-        <button className="btn primary lg block" disabled={busy || !consent}>Continue</button>
+        <button className="btn primary lg block" disabled={busy || !consent || !name.trim() || !phoneOk(phone)}>{t('Continue')}</button>
       </form>
     </div>
+  );
+}
+
+/** PH mobile: 09XX XXX XXXX, +63 9XX…, or 9XX… (the server stores 09XXXXXXXXX). */
+export const phoneOk = (p: string) => /^(09\d{9}|639\d{9}|9\d{9})$/.test(p.replace(/\D/g, ''));
+
+export function ProfileFields({ name, setName, phone, setPhone }: { name: string; setName: (v: string) => void; phone: string; setPhone: (v: string) => void }) {
+  return (
+    <>
+      <label className="field"><span>{t('Name')}</span>
+        <input className="input" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Juan dela Cruz" />
+      </label>
+      <label className="field"><span>{t('Mobile number')}</span>
+        <input className="input" type="tel" autoComplete="tel" inputMode="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0917 123 4567" />
+      </label>
+    </>
+  );
+}
+
+export function ConsentCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="check"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{t('I agree to the')} <a href="#/privacy" target="_blank" rel="noreferrer">{t('privacy notice')}</a></span></label>
   );
 }

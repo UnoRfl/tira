@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { fmtTime, type Availability, type Club } from '../lib';
+import { t as tx } from '../i18n';
 
 export type Pick = { courtIdx: number; courtId: string; start: string };
 
@@ -26,7 +27,7 @@ export function cellStates(av: Availability, club: Club) {
   return { times, cols };
 }
 
-const WORD: Record<string, string> = { taken: 'Booked', held: 'On hold', block: 'Closed', mine: 'Your booking' };
+const WORD: Record<string, string> = { taken: tx('Booked'), held: tx('On hold'), block: tx('Closed'), mine: tx('Your booking') };
 
 function PortraitGrid({ av, club, pick, onPick, onMine }: {
   av: Availability; club: Club; pick: Pick | null;
@@ -35,11 +36,11 @@ function PortraitGrid({ av, club, pick, onPick, onMine }: {
   const { times, cols } = cellStates(av, club);
   const freeLeft = cols.map((col) => col.filter((s) => s.kind === 'free' && !s.past).length);
   return (
-    <div className="grid" role="grid" aria-label="Court availability">
+    <div className="grid" role="grid" aria-label={tx('Court availability')}>
       <div className="grid-head" />
       {av.courts.map((c, i) => (
         <div key={c.id} className="grid-head">
-          <div className={`court-head c${i % 2}`}><i />{c.name}<small>{freeLeft[i] ? `${freeLeft[i]} open` : 'Full'}</small></div>
+          <div className={`court-head c${i % 2}`}><i />{c.name}<small>{freeLeft[i] ? tx('{n} open', { n: freeLeft[i] }) : tx('Full')}</small></div>
         </div>
       ))}
       {times.map((t, r) => {
@@ -59,14 +60,14 @@ function PortraitGrid({ av, club, pick, onPick, onMine }: {
               if (s.kind === 'mine') {
                 return (
                   <button key={ci} className={`cell mine ${shape} ${s.first ? '' : 'cont'} ${s.past ? 'past' : ''}`}
-                    aria-label={`${label}: ${s.unconfirmed ? 'not confirmed yet' : 'your booking'}`} onClick={() => s.bookingId && onMine(s.bookingId)}>
-                    {s.unconfirmed ? 'Not confirmed' : WORD.mine}<span aria-hidden>→</span>
+                    aria-label={`${label}: ${s.unconfirmed ? tx('not confirmed yet') : tx('your booking')}`} onClick={() => s.bookingId && onMine(s.bookingId)}>
+                    {s.unconfirmed ? tx('Not confirmed') : WORD.mine}<span aria-hidden>→</span>
                   </button>
                 );
               }
               if (s.kind !== 'free' || s.past) {
                 return (
-                  <button key={ci} disabled aria-label={`${label}: ${s.past ? 'past' : WORD[s.kind]}`}
+                  <button key={ci} disabled aria-label={`${label}: ${s.past ? tx('past') : WORD[s.kind]}`}
                     className={`cell ${s.kind === 'free' ? '' : `taken ${s.kind}`} ${shape} ${s.first ? '' : 'cont'} ${s.past ? 'past' : ''}`}>
                     {s.past || !s.first ? '' : WORD[s.kind]}
                   </button>
@@ -74,10 +75,10 @@ function PortraitGrid({ av, club, pick, onPick, onMine }: {
               }
               const sel = !!pick && pick.courtIdx === ci && pick.start === iso;
               return (
-                <button key={ci} className={`cell c${ci % 2} ${sel ? 'sel' : ''}`} aria-pressed={sel} aria-label={`${label}: open${s.prime ? ', peak' : ''}`}
+                <button key={ci} className={`cell c${ci % 2} ${sel ? 'sel' : ''}`} aria-pressed={sel} aria-label={`${label}: ${tx('open')}${s.prime ? ', ' + tx('peak') : ''}`}
                   onClick={() => onPick({ courtIdx: ci, courtId: av.courts[ci].id, start: iso })}>
-                  <span className="go">{sel ? 'Selected' : 'Book →'}</span>
-                  {s.prime && <span className="peak" title="Peak time" />}
+                  <span className="go">{sel ? tx('Selected') : tx('Book →')}</span>
+                  {s.prime && <span className="peak" title={tx('Peak time')} />}
                 </button>
               );
             })}
@@ -115,7 +116,7 @@ function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
   const nowPct = now > start && now < end ? ((now - start) / (end - start)) * 100 : null;
   const hours = times.filter((t) => new Date(t).getUTCMinutes() === 0);
   return (
-    <div className="tl" style={{ ['--n' as any]: times.length }} role="grid" aria-label="Court availability">
+    <div className="tl" style={{ ['--n' as any]: times.length }} role="grid" aria-label={tx('Court availability')}>
       <div className="tl-corner" />
       <div className="tl-hours">
         {hours.map((t) => (
@@ -129,7 +130,7 @@ function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
         const open = col.filter((x) => x.kind === 'free' && !x.past).length;
         return (
           <Fragment key={c.id}>
-            <div className={`tl-court c${ci % 2}`}><i />{c.name}<small>{open ? `${open} open` : 'Full'}</small></div>
+            <div className={`tl-court c${ci % 2}`}><i />{c.name}<small>{open ? tx('{n} open', { n: open }) : tx('Full')}</small></div>
             <div className="tl-track">
               {col.map((s, r) => {
                 const t = times[r];
@@ -141,12 +142,12 @@ function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
                 const shape = `${joinL ? 'jl' : ''} ${joinR ? 'jr' : ''}`;
                 if (s.kind === 'mine') {
                   return (
-                    <button key={r} className={`tc mine ${shape} ${s.past ? 'past' : ''}`} title={s.unconfirmed ? 'Not confirmed yet' : 'Your booking'} aria-label={`${label}: ${s.unconfirmed ? 'not confirmed yet' : 'your booking'}`}
-                      onClick={() => s.bookingId && onMine(s.bookingId)}>{s.first && <span>You</span>}</button>
+                    <button key={r} className={`tc mine ${shape} ${s.past ? 'past' : ''}`} title={s.unconfirmed ? tx('Not confirmed yet') : tx('Your booking')} aria-label={`${label}: ${s.unconfirmed ? tx('not confirmed yet') : tx('your booking')}`}
+                      onClick={() => s.bookingId && onMine(s.bookingId)}>{s.first && <span>{tx('You')}</span>}</button>
                   );
                 }
                 if (s.kind !== 'free' || s.past) {
-                  const word = s.past ? 'Past' : WORD[s.kind];
+                  const word = s.past ? tx('Past') : WORD[s.kind];
                   return (
                     <button key={r} disabled title={word} aria-label={`${label}: ${word}`}
                       className={`tc ${s.kind === 'free' ? 'free' : `taken ${s.kind}`} ${shape} ${s.past ? 'past' : ''}`} />
@@ -155,13 +156,13 @@ function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
                 const sel = !!pick && pick.courtIdx === ci && pick.start === iso;
                 return (
                   <button key={r} className={`tc free c${ci % 2} ${sel ? 'sel' : ''}`} aria-pressed={sel}
-                    title={`${fmtTime(iso, club.timezone)}${s.prime ? ' · peak' : ''}`} aria-label={`${label}: open${s.prime ? ', peak' : ''}`}
+                    title={`${fmtTime(iso, club.timezone)}${s.prime ? ' · ' + tx('peak') : ''}`} aria-label={`${label}: ${tx('open')}${s.prime ? ', ' + tx('peak') : ''}`}
                     onClick={() => onPick({ courtIdx: ci, courtId: c.id, start: iso })}>
                     {s.prime && <i className="peak" />}<b>+</b>
                   </button>
                 );
               })}
-              {nowPct !== null && <div className="tl-now" style={{ left: `${nowPct}%` }} aria-hidden><span>Now</span></div>}
+              {nowPct !== null && <div className="tl-now" style={{ left: `${nowPct}%` }} aria-hidden><span>{tx('Now')}</span></div>}
             </div>
           </Fragment>
         );

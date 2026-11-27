@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { t } from '../i18n';
 
 /** AI-generated artwork lives in /public/brand (prompts in BRAND-PROMPTS.md).
  *  Missing file → dashed placeholder naming the file in dev, nothing in production. */
@@ -50,7 +51,7 @@ export function Sheet({ onClose, title, children }: { onClose: () => void; title
         <div className="grab" />
         <div className="sheet-head">
           {typeof title === 'string' ? <h2>{title}</h2> : title}
-          <button className="btn icon" onClick={onClose} aria-label="Close">✕</button>
+          <button className="btn icon" onClick={onClose} aria-label={t('Close')}>✕</button>
         </div>
         {children}
       </div>
@@ -60,7 +61,7 @@ export function Sheet({ onClose, title, children }: { onClose: () => void; title
 
 export const Spinner = () => <span className="spinner" aria-hidden />;
 
-export function Loading({ label = 'Loading' }: { label?: string }) {
+export function Loading({ label = t('Loading') }: { label?: string }) {
   return <div className="center muted"><Spinner /><span className="small">{label}…</span></div>;
 }
 
@@ -68,7 +69,7 @@ export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void
   return (
     <div className="note err">
       <span>{text}</span>
-      {onRetry && <button className="btn sm" onClick={onRetry}>Retry</button>}
+      {onRetry && <button className="btn sm" onClick={onRetry}>{t('Retry')}</button>}
     </div>
   );
 }

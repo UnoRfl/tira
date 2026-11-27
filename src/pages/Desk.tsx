@@ -3,8 +3,9 @@ import { api } from '../api';
 import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
+import { t } from '../i18n';
 import {
-  STATUS_LABEL, downloadCSV, errText, fmtDay, fmtTime, localDate, manilaISO, peso, useLoad, usePoll, uuid, type Booking,
+  STATUS_LABEL, downloadCSV, type Club, errText, fmtDay, fmtTime, localDate, manilaISO, peso, useLoad, usePoll, uuid, type Booking,
 } from '../lib';
 
 type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[]; dp_queue?: Booking[]; refunds?: Booking[] };
@@ -22,7 +23,7 @@ export function Desk() {
   usePoll(quiet, 20000);
 
   if (!isStaff) {
-    return <section className="wrap section"><div className="card"><Empty title="Staff only">Sign in with a desk account.</Empty></div></section>;
+    return <section className="wrap section"><div className="card"><Empty title={t('Staff only')}>{t('Sign in with a desk account.')}</Empty></div></section>;
   }
 
   const review = day.data?.needs_review.length ?? 0;
@@ -31,12 +32,12 @@ export function Desk() {
   return (
     <section className="wrap section stack" style={{ gap: 22 }}>
       <div className="spread" style={{ alignItems: 'end' }}>
-        <div><span className="eyebrow">Front desk</span><h2 style={{ marginTop: 10 }}>{club.name}</h2></div>
+        <div><span className="eyebrow">{t('Front desk')}</span><h2 style={{ marginTop: 10 }}>{club.name}</h2></div>
         <div className="tabs" role="tablist">
-          {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'dp' || showDp).map((t) => (
-            <button key={t} role="tab" aria-pressed={tab === t} onClick={() => setTab(t)}>
-              {TABS[t]}{t === 'review' && review > 0 && <span className="count">{review}</span>}
-              {t === 'dp' && dpCount > 0 && <span className="count">{dpCount}</span>}
+          {(Object.keys(TABS) as Tab[]).filter((k) => k !== 'dp' || showDp).map((k) => (
+            <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>
+              {t(TABS[k])}{k === 'review' && review > 0 && <span className="count">{review}</span>}
+              {k === 'dp' && dpCount > 0 && <span className="count">{dpCount}</span>}
             </button>
           ))}
         </div>
@@ -71,7 +72,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
     setBusy(b.id);
     try {
       const r = await api.rpc<Booking>('review_booking', { p_booking: b.id, p_no_show: true });
-      toast(r.released_later ? `No-show · court freed + ${r.released_later} later booking${r.released_later > 1 ? 's' : ''}` : 'No-show · court freed');
+      toast(r.released_later ? t(r.released_later > 1 ? 'No-show · court freed + {n} later bookings' : 'No-show · court freed + {n} later booking', { n: r.released_later }) : t('No-show · court freed'));
       day.reload(true); if (found?.id === b.id) setFound(r);
     } catch (e) { toast(errText(e), 'err'); }
     finally { setBusy(null); }
@@ -86,7 +87,8 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
 
   const list = day.data?.bookings ?? [];
   const occ = list.reduce((s, b) => s + (new Date(b.end).getTime() - new Date(b.start).getTime()) / 60e3, 0);
-  const openMin = 14 * 60 * club.courts.length;
+  const hrs = dayHours(club, date);
+  const openMin = Math.max(hrs.close - hrs.open, 60) * club.courts.length;
   const unpaid = list.filter((b) => b.paid_status === 'unpaid' && b.status !== 'needs_review').length;
 
   const Actions = ({ b }: { b: Booking }) => {
@@ -94,32 +96,32 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
     return (
       <div className="row" style={{ gap: 6 }}>
         {b.status === 'awaiting_dp' && <>
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, 'Fee confirmed · booked')}>Fee paid</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, t('Fee confirmed · booked'))}>{t('Fee paid')}</button>
           <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(`No fee from ${b.name}? This frees the court.`) && act(b, 'reject_dp', { p_booking: b.id }, 'Fee rejected · court freed')}>No fee</button>
+            onClick={() => confirm(t('No fee from {name}? This frees the court.', { name: b.name || t('Guest') })) && act(b, 'reject_dp', { p_booking: b.id }, t('Fee rejected · court freed'))}>{t('No fee')}</button>
         </>}
         {b.status === 'needs_review' && <>
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, 'Checked in')}>Arrived</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, t('Checked in'))}>{t('Arrived')}</button>
           <button className="btn sm danger" disabled={busy === b.id}
-            onClick={() => confirm(`${b.name} didn't come? Frees the court and their later bookings today.`) && noShow(b)}>No-show</button>
+            onClick={() => confirm(t("{name} didn't come? Frees the court and their later bookings today.", { name: b.name || t('Guest') })) && noShow(b)}>{t('No-show')}</button>
         </>}
         {b.status === 'confirmed' && <>
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, 'Checked in and paid')}>Check in + paid</button>
-          <button className="btn sm" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, 'Checked in')}>Check in</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, t('Checked in and paid'))}>{t('Check in + paid')}</button>
+          <button className="btn sm" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, t('Checked in'))}>{t('Check in')}</button>
         </>}
         {b.status === 'checked_in' && b.paid_status === 'unpaid' && (
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, 'Marked paid')}>Mark paid</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, t('Marked paid'))}>{t('Mark paid')}</button>
         )}
         {(b.status === 'confirmed' || b.status === 'checked_in') && e > now && (
-          <button className="btn sm" disabled={busy === b.id} onClick={() => setMoving(b)}>Move</button>
+          <button className="btn sm" disabled={busy === b.id} onClick={() => setMoving(b)}>{t('Move')}</button>
         )}
         {b.status === 'confirmed' && e > now && (
           <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(`Cancel ${b.name}'s booking?${b.source === 'online' ? " They'll be notified." : ''}`) && act(b, 'cancel_booking', { p_booking: b.id }, 'Cancelled')}>Cancel</button>
+            onClick={() => confirm(t(b.source === 'online' ? "Cancel {name}'s booking? They'll be notified." : "Cancel {name}'s booking?", { name: b.name || t('Guest') })) && act(b, 'cancel_booking', { p_booking: b.id }, t('Cancelled'))}>{t('Cancel')}</button>
         )}
         {b.status === 'checked_in' && e > now && (
           <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(`Void ${b.name}'s booking and free the court?`) && act(b, 'cancel_booking', { p_booking: b.id }, 'Booking voided')}>Void</button>
+            onClick={() => confirm(t("Void {name}'s booking and free the court?", { name: b.name || t('Guest') })) && act(b, 'cancel_booking', { p_booking: b.id }, t('Booking voided'))}>{t('Void')}</button>
         )}
       </div>
     );
@@ -129,14 +131,14 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
     const s = new Date(b.start).getTime(), e = new Date(b.end).getTime();
     return (
       <div className={`slotrow ${s <= now && now < e ? 'live' : ''}`}>
-        <div className="t">{fmtTime(b.start).replace(' ', ' ')}<small>{(e - s) / 60e3} min</small></div>
+        <div className="t">{fmtTime(b.start).replace(' ', ' ')}<small>{t('{n} min', { n: (e - s) / 60e3 })}</small></div>
         <div className="stack" style={{ gap: 8 }}>
           <div className="spread" style={{ gap: 8 }}>
-            <span className="who">{b.name || 'Guest'} {b.is_member && <span className="tag peri">M</span>} {!!b.strikes && <span className="tag rose">{b.strikes}×</span>}</span>
+            <span className="who">{b.name || t('Guest')} {b.is_member && <span className="tag peri">M</span>} {!!b.strikes && <span className="tag rose">{b.strikes}×</span>}</span>
             <span className={`status ${b.status}`}>{STATUS_LABEL[b.status]}</span>
           </div>
-          <div className="meta"><b>{b.ref_code}</b> · {b.paid_status === 'unpaid' ? `${peso(toCollect(b))} to collect` : `${peso(b.price_cents)} paid`}{b.source === 'desk' ? ' · walk-in' : ''}</div>
-          {dpLine(b) && <div className="meta">{dpLine(b)}{b.dp_ref ? ` · ref ${b.dp_ref}` : ''}</div>}
+          <div className="meta"><b>{b.ref_code}</b> · {b.paid_status === 'unpaid' ? t('{amount} to collect', { amount: peso(toCollect(b)) }) : t('{amount} paid', { amount: peso(b.price_cents) })}{b.source === 'desk' ? ` · ${t('walk-in')}` : ''}</div>
+          {dpLine(b) && <div className="meta">{dpLine(b)}{b.dp_ref ? ` · ${t('ref {ref}', { ref: b.dp_ref })}` : ''}</div>}
           <Actions b={b} />
         </div>
       </div>
@@ -146,32 +148,32 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
   return (
     <>
       <div className="kpis">
-        <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{list.length}</b><span>bookings</span></div>
-        <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round((occ / openMin) * 100)}%</b><span>courts used</span></div>
-        <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{unpaid}</b><span>to collect</span></div>
-        <div className="kpi" style={{ ['--k' as any]: 'var(--peach-deep)' }}><b>{day.data?.needs_review.length ?? 0}</b><span>to review</span></div>
+        <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{list.length}</b><span>{t('bookings')}</span></div>
+        <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round((occ / openMin) * 100)}%</b><span>{t('courts used')}</span></div>
+        <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{unpaid}</b><span>{t('to collect')}</span></div>
+        <div className="kpi" style={{ ['--k' as any]: 'var(--peach-deep)' }}><b>{day.data?.needs_review.length ?? 0}</b><span>{t('to review')}</span></div>
       </div>
 
       <div className="toolbar">
         <div className="datenav">
-          <button className="btn icon" onClick={() => setDate(shift(date, -1))} aria-label="Previous day">‹</button>
+          <button className="btn icon" onClick={() => setDate(shift(date, -1))} aria-label={t('Previous day')}>‹</button>
           <b>{fmtDay(date + 'T12:00:00+08:00')}</b>
-          <button className="btn icon" onClick={() => setDate(shift(date, 1))} aria-label="Next day">›</button>
-          {date !== localDate(0) && <button className="btn sm ghost" onClick={() => setDate(localDate(0))}>Today</button>}
+          <button className="btn icon" onClick={() => setDate(shift(date, 1))} aria-label={t('Next day')}>›</button>
+          {date !== localDate(0) && <button className="btn sm ghost" onClick={() => setDate(localDate(0))}>{t('Today')}</button>}
         </div>
         <div className="row">
           <form onSubmit={lookup} className="search">
-            <input className="input" placeholder="Code" aria-label="Booking code" value={ref} onChange={(e) => setRef(e.target.value)} />
-            <button className="btn sm" style={{ height: 42 }}>Find</button>
+            <input className="input" placeholder={t('Code')} aria-label={t('Booking code')} value={ref} onChange={(e) => setRef(e.target.value)} />
+            <button className="btn sm" style={{ height: 42 }}>{t('Find')}</button>
           </form>
-          <button className="btn primary" style={{ height: 42 }} onClick={() => setWalkIn(true)}>+ Walk-in</button>
+          <button className="btn primary" style={{ height: 42 }} onClick={() => setWalkIn(true)}>{t('+ Walk-in')}</button>
         </div>
       </div>
 
       {found && (
         <div className="card stack" style={{ boxShadow: 'var(--clay), 0 0 0 2.5px var(--ink)' }}>
           <div className="spread"><h3>{found.name} <span className="faint num" style={{ letterSpacing: '.12em', marginLeft: 6 }}>{found.ref_code}</span></h3>
-            <button className="btn icon" onClick={() => setFound(null)} aria-label="Close">✕</button></div>
+            <button className="btn icon" onClick={() => setFound(null)} aria-label={t('Close')}>✕</button></div>
           <div className="row small muted" style={{ gap: 16 }}>
             <span>{found.court_name}</span><span>{fmtDay(found.start)} · {fmtTime(found.start)}–{fmtTime(found.end)}</span>
             <span className={`status ${found.status}`}>{STATUS_LABEL[found.status]}</span><span>{found.phone || found.email}</span>
@@ -190,15 +192,15 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
               const items = [...rows, ...blocks].sort((a, b) => a.t.localeCompare(b.t));
               return (
                 <div key={c.id} className="lane">
-                  <div className={`court-head c${i % 2}`}><i />{c.name}<small>{rows.length} booked</small></div>
+                  <div className={`court-head c${i % 2}`}><i />{c.name}<small>{t('{n} booked', { n: rows.length })}</small></div>
                   {items.length ? items.map((it) => 'b' in it ? <Row key={it.b.id} b={it.b} /> : (
                     <div key={it.x.id + it.x.start} className="slotrow block">
-                      <div className="t">{fmtTime(it.x.start)}<small>to {fmtTime(it.x.end)}</small></div>
+                      <div className="t">{fmtTime(it.x.start)}<small>{t('to {time}', { time: fmtTime(it.x.end) })}</small></div>
                       <div className="spread"><span className="who">{it.x.reason}</span>
-                        <button className="btn sm" onClick={async () => { try { await api.rpc('remove_blackout', { p_blackout: it.x.id }); toast('Court reopened'); day.reload(true); } catch (er) { toast(errText(er), 'err'); } }}>Reopen</button>
+                        <button className="btn sm" onClick={async () => { try { await api.rpc('remove_blackout', { p_blackout: it.x.id }); toast(t('Court reopened')); day.reload(true); } catch (er) { toast(errText(er), 'err'); } }}>{t('Reopen')}</button>
                       </div>
                     </div>
-                  )) : <div className="inset center small muted" style={{ padding: 28 }}>No bookings</div>}
+                  )) : <div className="inset center small muted" style={{ padding: 28 }}>{t('No bookings')}</div>}
                 </div>
               );
             })}
@@ -214,55 +216,81 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
 const shift = (d: string, n: number) => {
   const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10);
 };
-const halfHours = (from = 7, to = 21) => {
+/** Every start step (club.granularity) between that day's opening and closing. */
+const steps = (club: Club, date: string) => {
+  const { open, close } = dayHours(club, date);
+  const step = club.granularity > 0 ? club.granularity : 60;
   const out: string[] = [];
-  for (let h = from; h < to; h++) for (const m of ['00', '30']) out.push(`${String(h).padStart(2, '0')}:${m}`);
+  for (let m = open; m < close; m += step) out.push(toHm(m));
   return out;
 };
 const hmLabel = (hm: string) => fmtTime(manilaISO('2026-01-01', hm));
-const floorHalf = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${String(h).padStart(2, '0')}:${m < 30 ? '00' : '30'}`; };
+const toMin = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h * 60 + (m || 0); };
+const toHm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+/** That day's opening hours in minutes from midnight (club.hours by weekday; 10:00–21:00 if missing). */
+const dayHours = (club: Club, date: string) => {
+  const wd = new Date(date + 'T12:00:00Z').getUTCDay();
+  const h = club.hours?.find((x) => x.weekday === wd);
+  return { open: toMin(h?.opens ?? '10:00'), close: toMin(h?.closes ?? '21:00') };
+};
+/** Start times every club.granularity minutes where a booking of `len` minutes still ends by closing;
+ *  for today, not before the current step (so a slot already under way can still be booked). */
+const startTimes = (club: Club, date: string, len: number, today: string, nowHm: string) => {
+  const { open, close } = dayHours(club, date);
+  const step = club.granularity > 0 ? club.granularity : 60;
+  const from = date === today ? Math.max(open, Math.floor(toMin(nowHm) / step) * step) : open;
+  const out: string[] = [];
+  for (let m = open; m + len <= close; m += step) if (m >= from) out.push(toHm(m));
+  return out;
+};
 
 function WalkIn({ date, onClose, onDone }: { date: string; onClose: () => void; onDone: () => void }) {
   const { club, toast } = useApp();
   const nowHm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: club.timezone }).format(new Date());
-  const opts = halfHours().filter((h) => date !== localDate(0) || h >= floorHalf(nowHm));
+  const lens = [...club.slot_minutes].sort((a, b) => a - b);
+  const shortest = lens[0] ?? 60;
+  const opts = startTimes(club, date, shortest, localDate(0, club.timezone), nowHm);
   const [court, setCourt] = useState(club.courts[0].id);
-  const [start, setStart] = useState(opts[0] ?? '07:00');
-  const [minutes, setMinutes] = useState(60);
+  const [pickStart, setStart] = useState(opts[0] ?? '');
+  const [pickMinutes, setMinutes] = useState(shortest);
+  // keep the picks valid as the clock moves: start on the list, length still ending by closing
+  const start = opts.includes(pickStart) ? pickStart : opts[0] ?? '';
+  const lenOpts = start ? lens.filter((m) => toMin(start) + m <= dayHours(club, date).close) : [];
+  const minutes = lenOpts.includes(pickMinutes) ? pickMinutes : lenOpts[lenOpts.length - 1] ?? shortest;
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [rid] = useState(uuid);
   // starting within 15 min → checked in on the spot; later → a normal booking to check in on arrival
-  const startsNow = new Date(manilaISO(date, start)).getTime() <= Date.now() + 15 * 60e3;
+  const startsNow = !!start && new Date(manilaISO(date, start)).getTime() <= Date.now() + 15 * 60e3;
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const b = await api.rpc<Booking>('walk_in', { p_court: court, p_start: manilaISO(date, start), p_minutes: minutes, p_name: name, p_phone: phone, p_email: '', p_client_request_id: rid });
-      toast(`Walk-in booked · ${b.ref_code}`); onDone();
+      toast(t('Walk-in booked · {code}', { code: b.ref_code })); onDone();
     } catch (er) { setErr(errText(er)); setBusy(false); }
   }
 
   return (
-    <Sheet onClose={onClose} title="Walk-in or phone booking">
+    <Sheet onClose={onClose} title={t('Walk-in or phone booking')}>
       <form className="stack" style={{ gap: 16 }} onSubmit={save}>
-        <div className="options" role="radiogroup" aria-label="Court">
+        <div className="options" role="radiogroup" aria-label={t('Court')}>
           {club.courts.map((c) => <button type="button" role="radio" key={c.id} className="option" aria-checked={court === c.id} onClick={() => setCourt(c.id)}><b>{c.name}</b></button>)}
         </div>
         <div className="row" style={{ gap: 12 }}>
-          <label className="field grow"><span>Start</span>
+          <label className="field grow"><span>{t('Start')}</span>
             <select className="input" value={start} onChange={(e) => setStart(e.target.value)}>{opts.map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select>
           </label>
-          <label className="field grow"><span>Length</span>
-            <select className="input" value={minutes} onChange={(e) => setMinutes(+e.target.value)}>{club.slot_minutes.map((m) => <option key={m} value={m}>{m} min</option>)}</select>
+          <label className="field grow"><span>{t('Length')}</span>
+            <select className="input" value={minutes} onChange={(e) => setMinutes(+e.target.value)}>{lenOpts.map((m) => <option key={m} value={m}>{t('{n} min', { n: m })}</option>)}</select>
           </label>
         </div>
-        <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
-        <label className="field"><span>Phone</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+        <label className="field"><span>{t('Name')}</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
+        <label className="field"><span>{t('Phone')}</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
         {err && <div className="note err">{err}</div>}
-        <button className="btn primary lg block" disabled={busy || !name.trim()}>{busy ? <Spinner /> : `${startsNow ? 'Book and check in' : 'Book'} · ${peso((club.price_per_hour_cents * minutes) / 60)}`}</button>
+        <button className="btn primary lg block" disabled={busy || !name.trim() || !start}>{busy ? <Spinner /> : t(startsNow ? 'Book and check in · {price}' : 'Book · {price}', { price: peso((club.price_per_hour_cents * minutes) / 60) })}</button>
       </form>
     </Sheet>
   );
@@ -274,39 +302,41 @@ function Move({ b, onClose, onDone }: { b: Booking; onClose: () => void; onDone:
   const hm = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(iso));
   const [date, setDate] = useState(new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(b.start)));
   const [court, setCourt] = useState(b.court_id);
-  const [start, setStart] = useState(hm(b.start));
+  const [pickStart, setStart] = useState(hm(b.start));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const nowHm = hm(new Date().toISOString());
-  const opts = halfHours().filter((h) => date !== localDate(0, tz) || h >= floorHalf(nowHm));
+  const len = (new Date(b.end).getTime() - new Date(b.start).getTime()) / 60e3;
+  const opts = startTimes(club, date, len, localDate(0, tz), nowHm);
+  const start = opts.includes(pickStart) ? pickStart : opts[0] ?? '';
   const same = court === b.court_id && manilaISO(date, start) === manilaISO(new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(b.start)), hm(b.start));
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
       const r = await api.rpc<Booking>('move_booking', { p_booking: b.id, p_court: court, p_start: manilaISO(date, start) });
-      toast(`Moved · ${r.court_name} ${fmtTime(r.start)}`); onDone({ ...b, ...r });
+      toast(t('Moved · {court} {time}', { court: r.court_name, time: fmtTime(r.start) })); onDone({ ...b, ...r });
     } catch (er) { setErr(errText(er)); setBusy(false); }
   }
 
   return (
-    <Sheet onClose={onClose} title={`Move ${b.name || 'booking'}`}>
+    <Sheet onClose={onClose} title={b.name ? t('Move {name}', { name: b.name || t('Guest') }) : t('Move booking')}>
       <form className="stack" style={{ gap: 16 }} onSubmit={save}>
-        <p className="small muted" style={{ margin: 0 }}>Now: {b.court_name} · {fmtDay(b.start)} · {fmtTime(b.start)}–{fmtTime(b.end)}</p>
-        <div className="options" role="radiogroup" aria-label="Court">
+        <p className="small muted" style={{ margin: 0 }}>{t('Now: {court} · {day} · {start}–{end}', { court: b.court_name, day: fmtDay(b.start), start: fmtTime(b.start), end: fmtTime(b.end) })}</p>
+        <div className="options" role="radiogroup" aria-label={t('Court')}>
           {club.courts.map((c) => <button type="button" role="radio" key={c.id} className="option" aria-checked={court === c.id} onClick={() => setCourt(c.id)}><b>{c.name}</b></button>)}
         </div>
         <div className="row" style={{ gap: 12 }}>
-          <label className="field grow"><span>Day</span>
+          <label className="field grow"><span>{t('Day')}</span>
             <input className="input" type="date" value={date} min={localDate(0, tz)} onChange={(e) => e.target.value && setDate(e.target.value)} />
           </label>
-          <label className="field grow"><span>Start</span>
+          <label className="field grow"><span>{t('Start')}</span>
             <select className="input" value={start} onChange={(e) => setStart(e.target.value)}>{opts.map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select>
           </label>
         </div>
-        {b.source === 'online' && <p className="tiny muted" style={{ margin: 0 }}>They get an email with the new time.</p>}
+        {b.source === 'online' && <p className="tiny muted" style={{ margin: 0 }}>{t('They get an email with the new time.')}</p>}
         {err && <div className="note err">{err}</div>}
-        <button className="btn primary lg block" disabled={busy || same}>{busy ? <Spinner /> : 'Move booking'}</button>
+        <button className="btn primary lg block" disabled={busy || same || !start}>{busy ? <Spinner /> : t('Move booking')}</button>
       </form>
     </Sheet>
   );
@@ -323,12 +353,12 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
     catch (e) { toast(errText(e), 'err'); }
     finally { setBusy(null); }
   }
-  if (!queue.length && !refunds.length) return <div className="card"><Empty title="All clear">No reservation fees to check.</Empty></div>;
+  if (!queue.length && !refunds.length) return <div className="card"><Empty title={t('All clear')}>{t('No reservation fees to check.')}</Empty></div>;
   return (
     <div className="stack" style={{ gap: 22 }}>
       {queue.length > 0 && (
         <div className="stack">
-          <h3>To check</h3>
+          <h3>{t('To check')}</h3>
           <div className="list">
             {queue.map((b) => (
               <div key={b.id} className="person">
@@ -338,14 +368,14 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
                     <b className="num">{peso(b.dp_cents ?? 0)}</b></div>
                   <div className="small muted">{b.court_name} · {fmtDay(b.start)} {fmtTime(b.start)} · {b.ref_code}</div>
                   {b.dp_status === 'submitted'
-                    ? <div className="dp-ref">Ref {b.dp_ref}</div>
-                    : <div className="tiny faint">Not sent yet{b.hold_expires_at ? ` · until ${fmtTime(b.hold_expires_at)}` : ''}</div>}
+                    ? <div className="dp-ref">{t('Ref {ref}', { ref: b.dp_ref ?? '' })}</div>
+                    : <div className="tiny faint">{b.hold_expires_at ? t('Not sent yet · until {time}', { time: fmtTime(b.hold_expires_at) }) : t('Not sent yet')}</div>}
                 </div>
                 <div className="row actions">
-                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, 'Fee confirmed · booked')}>Paid</button>
+                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, t('Fee confirmed · booked'))}>{t('Paid')}</button>
                   <button className="btn sm danger" disabled={busy === b.id}
-                    onClick={() => confirm(`No payment with ref ${b.dp_ref ?? '—'}? This frees the court${b.dp_status === 'submitted' ? ' and counts as a strike' : ''}.`)
-                      && act(b, 'reject_dp', { p_booking: b.id }, 'Rejected · court freed')}>Not found</button>
+                    onClick={() => confirm(t(b.dp_status === 'submitted' ? 'No payment with ref {ref}? This frees the court and counts as a strike.' : 'No payment with ref {ref}? This frees the court.', { ref: b.dp_ref ?? '—' }))
+                      && act(b, 'reject_dp', { p_booking: b.id }, t('Rejected · court freed'))}>{t('Not found')}</button>
                 </div>
               </div>
             ))}
@@ -354,7 +384,7 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
       )}
       {refunds.length > 0 && (
         <div className="stack">
-          <h3>Refunds to send</h3>
+          <h3>{t('Refunds to send')}</h3>
           <div className="list">
             {refunds.map((b) => (
               <div key={b.id} className="person">
@@ -363,11 +393,11 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
                   <div className="row" style={{ gap: 8 }}><span className="who" style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{b.name}</span>
                     <b className="num">{peso(b.dp_cents ?? 0)}</b></div>
                   <div className="small muted">{[b.phone, b.email].filter(Boolean).join(' · ')}</div>
-                  <div className="tiny faint">Cancelled {fmtDay(b.start)} {fmtTime(b.start)}{b.dp_ref ? ` · ref ${b.dp_ref}` : ''}</div>
+                  <div className="tiny faint">{t('Cancelled {day} {time}', { day: fmtDay(b.start), time: fmtTime(b.start) })}{b.dp_ref ? ` · ${t('ref {ref}', { ref: b.dp_ref })}` : ''}</div>
                 </div>
                 <div className="row actions">
-                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'refunded' }, 'Marked refunded')}>Refunded</button>
-                  <button className="btn sm ghost" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'forfeited' }, 'Fee kept')}>Keep</button>
+                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'refunded' }, t('Marked refunded'))}>{t('Refunded')}</button>
+                  <button className="btn sm ghost" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'forfeited' }, t('Fee kept'))}>{t('Keep')}</button>
                 </div>
               </div>
             ))}
@@ -384,22 +414,22 @@ function Review({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
   async function decide(b: Booking, noShow: boolean) {
     try {
       const r = await api.rpc<Booking>('review_booking', { p_booking: b.id, p_no_show: noShow });
-      toast(!noShow ? 'Marked as played' : r.released_later ? `No-show · ${r.released_later} later booking${r.released_later > 1 ? 's' : ''} freed` : 'No-show recorded');
+      toast(!noShow ? t('Marked as played') : r.released_later ? t(r.released_later > 1 ? 'No-show · {n} later bookings freed' : 'No-show · {n} later booking freed', { n: r.released_later }) : t('No-show recorded'));
       day.reload(true);
     }
     catch (e) { toast(errText(e), 'err'); }
   }
-  if (!list.length) return <div className="card"><Empty title="All clear">No one to review.</Empty></div>;
+  if (!list.length) return <div className="card"><Empty title={t('All clear')}>{t('No one to review.')}</Empty></div>;
   return (
     <div className="list">
       {list.map((b) => (
         <div key={b.id} className="person">
           <div className="avatar">{initials(b.name)}</div>
           <div><div className="who" style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{b.name}</div>
-            <div className="small muted">{b.court_name} · {fmtDay(b.start)} {fmtTime(b.start)} · {b.strikes ?? 0} strikes</div></div>
+            <div className="small muted">{b.court_name} · {fmtDay(b.start)} {fmtTime(b.start)} · {t('{n} strikes', { n: b.strikes ?? 0 })}</div></div>
           <div className="row actions">
-            <button className="btn sm" onClick={() => decide(b, false)}>They came</button>
-            <button className="btn sm danger" onClick={() => decide(b, true)}>No-show</button>
+            <button className="btn sm" onClick={() => decide(b, false)}>{t('They came')}</button>
+            <button className="btn sm danger" onClick={() => decide(b, true)}>{t('No-show')}</button>
           </div>
         </div>
       ))}
@@ -419,37 +449,37 @@ function Members() {
   const [csv, setCsv] = useState(false);
 
   async function save(c: Contact, d: string | null) {
-    try { await api.rpc('set_member', { p_contact: c.id, p_until: d, p_ref: null }); toast(d ? 'Membership saved' : 'Membership removed'); setEdit(null); res.reload(true); }
+    try { await api.rpc('set_member', { p_contact: c.id, p_until: d, p_ref: null }); toast(d ? t('Membership saved') : t('Membership removed')); setEdit(null); res.reload(true); }
     catch (e) { toast(errText(e), 'err'); }
   }
 
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="row">
-        <input className="input grow" placeholder="Search name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
-        <button className="btn" onClick={() => setCsv(true)}>Import CSV</button>
+        <input className="input grow" placeholder={t('Search name, email or phone')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search people')} />
+        <button className="btn" onClick={() => setCsv(true)}>{t('Import CSV')}</button>
       </div>
-      {res.error ? <ErrorBox text={errText(res.error)} /> : res.loading && !res.data ? <Loading /> : !res.data?.length ? <div className="card"><Empty title="No one found" /></div> : (
+      {res.error ? <ErrorBox text={errText(res.error)} /> : res.loading && !res.data ? <Loading /> : !res.data?.length ? <div className="card"><Empty title={t('No one found')} /></div> : (
         <div className="list">
           {res.data.map((c) => (
             <div key={c.id} className="person">
               <div className={`avatar ${c.is_member ? 'm' : ''}`}>{initials(c.name)}</div>
               <div>
                 <div className="row" style={{ gap: 8 }}><span style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{c.name || '—'}</span>
-                  {c.is_member && <span className="tag peri">Member{c.member_until ? ` → ${c.member_until}` : ''}</span>}
-                  {c.strikes > 0 && <span className="tag rose">{c.strikes} strikes</span>}
+                  {c.is_member && <span className="tag peri">{c.member_until ? t('Member → {date}', { date: c.member_until }) : t('Member')}</span>}
+                  {c.strikes > 0 && <span className="tag rose">{t('{n} strikes', { n: c.strikes })}</span>}
                 </div>
                 <div className="small muted">{[c.email, c.phone].filter(Boolean).join(' · ')}</div>
               </div>
               <div className="row actions">
                 {edit?.id === c.id ? (
                   <>
-                    <input type="date" className="input" style={{ height: 40, width: 160 }} value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Member until" />
-                    <button className="btn sm primary" disabled={!until} onClick={() => save(c, until)}>Save</button>
-                    {c.is_member && <button className="btn sm danger" onClick={() => save(c, null)}>Remove</button>}
+                    <input type="date" className="input" style={{ height: 40, width: 160 }} value={until} onChange={(e) => setUntil(e.target.value)} aria-label={t('Member until')} />
+                    <button className="btn sm primary" disabled={!until} onClick={() => save(c, until)}>{t('Save')}</button>
+                    {c.is_member && <button className="btn sm danger" onClick={() => save(c, null)}>{t('Remove')}</button>}
                   </>
                 ) : (
-                  <button className="btn sm" onClick={() => { setEdit(c); setUntil(c.member_until ?? shift(localDate(0), 365)); }}>{c.is_member ? 'Edit' : 'Make member'}</button>
+                  <button className="btn sm" onClick={() => { setEdit(c); setUntil(c.member_until ?? shift(localDate(0), 365)); }}>{c.is_member ? t('Edit') : t('Make member')}</button>
                 )}
               </div>
             </div>
@@ -468,16 +498,16 @@ function ImportCsv({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const rows = parseCsv(text);
   async function go() {
     setBusy(true);
-    try { const r = await api.rpc<{ created: number; updated: number }>('import_contacts', { p_club: club.id, p_rows: rows }); toast(`${r.created} added · ${r.updated} updated`); onDone(); }
+    try { const r = await api.rpc<{ created: number; updated: number }>('import_contacts', { p_club: club.id, p_rows: rows }); toast(t('{created} added · {updated} updated', { created: r.created, updated: r.updated })); onDone(); }
     catch (e) { toast(errText(e), 'err'); setBusy(false); }
   }
   return (
-    <Sheet onClose={onClose} title="Import people">
+    <Sheet onClose={onClose} title={t('Import people')}>
       <div className="stack">
         <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setText(await f.text()); }} />
         <textarea className="input small" style={{ fontFamily: 'ui-monospace, monospace' }} value={text} onChange={(e) => setText(e.target.value)} />
-        <div className="small muted">{rows.length} rows ready</div>
-        <button className="btn primary lg block" disabled={busy || !rows.length} onClick={go}>{busy ? <Spinner /> : 'Import'}</button>
+        <div className="small muted">{t('{n} rows ready', { n: rows.length })}</div>
+        <button className="btn primary lg block" disabled={busy || !rows.length} onClick={go}>{busy ? <Spinner /> : t('Import')}</button>
       </div>
     </Sheet>
   );
@@ -494,8 +524,8 @@ function Block({ onDone }: { onDone: () => void }) {
   const { club, toast } = useApp();
   const [courts, setCourts] = useState<string[]>(club.courts.map((c) => c.id));
   const [date, setDate] = useState(localDate(1));
-  const [from, setFrom] = useState('07:00');
-  const [to, setTo] = useState('09:00');
+  const [from, setFrom] = useState(() => steps(club, localDate(1))[0] ?? '10:00');
+  const [to, setTo] = useState(() => steps(club, localDate(1))[2] ?? '12:00');
   const [reason, setReason] = useState('');
   const [plan, setPlan] = useState<{ conflicts: (Booking & { kind: string })[] } | null>(null);
   const [res, setRes] = useState<Record<string, { action: 'cancel' | 'move'; court_id: string; start: string }>>({});
@@ -517,9 +547,9 @@ function Block({ onDone }: { onDone: () => void }) {
       : { booking_id: id, action: 'move', court_id: r.court_id, start: manilaISO(date, r.start) });
     try {
       await api.rpc('apply_blackout', { ...args, p_reason: reason, p_resolutions: resolutions });
-      toast('Courts blocked'); setPlan(null); onDone();
+      toast(t('Courts blocked')); setPlan(null); onDone();
     } catch (e: any) {
-      toast(e.code === 'slot_taken' ? 'Something changed. Check again.' : errText(e), 'err'); setPlan(null);
+      toast(e.code === 'slot_taken' ? t('Something changed. Check again.') : errText(e), 'err'); setPlan(null);
     } finally { setBusy(false); }
   }
   const otherBlocks = plan?.conflicts.filter((c) => c.kind !== 'booking').length ?? 0;
@@ -528,31 +558,31 @@ function Block({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="card stack" style={{ maxWidth: 660, gap: 18 }}>
-      <div className="options" role="group" aria-label="Courts">
+      <div className="options" role="group" aria-label={t('Courts')}>
         {club.courts.map((c) => (
           <button key={c.id} className="option" aria-checked={courts.includes(c.id)} role="checkbox"
             onClick={() => { reset(); setCourts((s) => s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id]); }}><b>{c.name}</b></button>
         ))}
       </div>
       <div className="row" style={{ gap: 12 }}>
-        <label className="field grow"><span>Date</span><input type="date" className="input" value={date} onChange={(e) => { reset(); setDate(e.target.value); }} /></label>
-        <label className="field grow"><span>From</span><select className="input" value={from} onChange={(e) => { reset(); setFrom(e.target.value); }}>{halfHours().map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select></label>
-        <label className="field grow"><span>To</span><select className="input" value={to} onChange={(e) => { reset(); setTo(e.target.value); }}>{[...halfHours().slice(1), '21:00'].map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select></label>
+        <label className="field grow"><span>{t('Date')}</span><input type="date" className="input" value={date} onChange={(e) => { reset(); setDate(e.target.value); }} /></label>
+        <label className="field grow"><span>{t('From')}</span><select className="input" value={from} onChange={(e) => { reset(); setFrom(e.target.value); }}>{steps(club, date).map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select></label>
+        <label className="field grow"><span>{t('To')}</span><select className="input" value={to} onChange={(e) => { reset(); setTo(e.target.value); }}>{[...steps(club, date).slice(1), toHm(dayHours(club, date).close)].map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}</select></label>
       </div>
-      <label className="field"><span>Reason</span><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tournament, repairs…" /></label>
+      <label className="field"><span>{t('Reason')}</span><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Tournament, repairs…')} /></label>
       {!plan ? (
-        <button className="btn primary lg" disabled={busy || !courts.length || to <= from} onClick={check}>{busy ? <Spinner /> : 'Check for bookings'}</button>
+        <button className="btn primary lg" disabled={busy || !courts.length || to <= from} onClick={check}>{busy ? <Spinner /> : t('Check for bookings')}</button>
       ) : (
         <div className="stack">
-          {plan.conflicts.length === 0 ? <div className="note ok">No bookings in the way.</div> : <div className="note info">{plan.conflicts.length} booking{plan.conflicts.length > 1 ? 's' : ''} in the way</div>}
-          {otherBlocks > 0 && <div className="note err">Already blocked in this range.</div>}
+          {plan.conflicts.length === 0 ? <div className="note ok">{t('No bookings in the way.')}</div> : <div className="note info">{t(plan.conflicts.length > 1 ? '{n} bookings in the way' : '{n} booking in the way', { n: plan.conflicts.length })}</div>}
+          {otherBlocks > 0 && <div className="note err">{t('Already blocked in this range.')}</div>}
           {plan.conflicts.filter((c) => c.kind === 'booking').map((c) => (
             <div key={c.id} className="inset stack" style={{ gap: 10 }}>
               <div><b>{c.name}</b> <span className="small muted">· {c.court_name} {fmtTime(c.start)}–{fmtTime(c.end)} · {c.phone || c.email}</span></div>
               <div className="row">
                 <div className="tabs">
-                  <button aria-pressed={res[c.id]?.action === 'cancel'} onClick={() => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], action: 'cancel' } }))}>Cancel and notify</button>
-                  <button aria-pressed={res[c.id]?.action === 'move'} onClick={() => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], action: 'move' } }))}>Move</button>
+                  <button aria-pressed={res[c.id]?.action === 'cancel'} onClick={() => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], action: 'cancel' } }))}>{t('Cancel and notify')}</button>
+                  <button aria-pressed={res[c.id]?.action === 'move'} onClick={() => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], action: 'move' } }))}>{t('Move')}</button>
                 </div>
                 {res[c.id]?.action === 'move' && (
                   <>
@@ -560,8 +590,8 @@ function Block({ onDone }: { onDone: () => void }) {
                       {club.courts.map((ct) => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
                     </select>
                     <select className="input" style={{ width: 'auto', height: 46 }} value={res[c.id].start} onChange={(e) => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], start: e.target.value } }))}>
-                      <option value="">Time…</option>
-                      {halfHours().map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}
+                      <option value="">{t('Time…')}</option>
+                      {steps(club, date).map((h) => <option key={h} value={h}>{hmLabel(h)}</option>)}
                     </select>
                   </>
                 )}
@@ -569,8 +599,8 @@ function Block({ onDone }: { onDone: () => void }) {
             </div>
           ))}
           <div className="row">
-            <button className="btn ghost" onClick={reset}>Back</button>
-            <button className="btn primary grow" disabled={busy || otherBlocks > 0 || !moveReady} onClick={apply}>{busy ? <Spinner /> : 'Block courts'}</button>
+            <button className="btn ghost" onClick={reset}>{t('Back')}</button>
+            <button className="btn primary grow" disabled={busy || otherBlocks > 0 || !moveReady} onClick={apply}>{busy ? <Spinner /> : t('Block courts')}</button>
           </div>
         </div>
       )}
@@ -597,19 +627,19 @@ function Report() {
     <div className="stack" style={{ gap: 18 }}>
       <div className="toolbar">
         <div className="row">
-          <input type="date" className="input" style={{ height: 42, width: 170 }} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-          <span className="faint">to</span>
-          <input type="date" className="input" style={{ height: 42, width: 170 }} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+          <input type="date" className="input" style={{ height: 42, width: 170 }} value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t('From')} />
+          <span className="faint">{t('to')}</span>
+          <input type="date" className="input" style={{ height: 42, width: 170 }} value={to} onChange={(e) => setTo(e.target.value)} aria-label={t('To')} />
         </div>
-        <button className="btn sm" style={{ height: 42 }} disabled={!rows.length} onClick={() => downloadCSV(`tira_usage_${from}_${to}.csv`, rows)}>Export CSV</button>
+        <button className="btn sm" style={{ height: 42 }} disabled={!rows.length} onClick={() => downloadCSV(`tira_usage_${from}_${to}.csv`, rows)}>{t('Export CSV')}</button>
       </div>
       {r.error ? <ErrorBox text={errText(r.error)} /> : r.loading && !r.data ? <Loading /> : (
         <>
           <div className="kpis">
-            <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round(occ * 100)}%</b><span>courts used</span></div>
-            <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{peso(sum('booked_cents'))}</b><span>booked</span></div>
-            <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{n ? Math.round((sum('online') / n) * 100) : 0}%</b><span>booked online</span></div>
-            <div className="kpi" style={{ ['--k' as any]: 'var(--rose-deep)' }}><b>{n ? Math.round((sum('no_shows') / n) * 100) : 0}%</b><span>no-shows</span></div>
+            <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round(occ * 100)}%</b><span>{t('courts used')}</span></div>
+            <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{peso(sum('booked_cents'))}</b><span>{t('booked')}</span></div>
+            <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{n ? Math.round((sum('online') / n) * 100) : 0}%</b><span>{t('booked online')}</span></div>
+            <div className="kpi" style={{ ['--k' as any]: 'var(--rose-deep)' }}><b>{n ? Math.round((sum('no_shows') / n) * 100) : 0}%</b><span>{t('no-shows')}</span></div>
           </div>
           <div className="card" style={{ padding: '10px 22px' }}>
             <table className="t">

@@ -15,6 +15,8 @@ const FIX5 = read('../supabase/migrations/20261118000005_notification_sender.sql
 const FIX7 = read('../supabase/migrations/20261118000007_ip_from_proxy.sql');
 const FIX8 = read('../supabase/migrations/20261120000008_guest_ip_mobile_nat.sql');
 const FIX9 = read('../supabase/migrations/20261128000009_down_payment.sql');
+const FIX10 = read('../supabase/migrations/20261128000010_owner_answers.sql');
+const CLUB_SET = read('../src/db/club-settings.sql');
 const SEED = read('../supabase/seed.sql');
 
 const CLUB = '00000000-0000-4000-8000-000000000001';
@@ -49,7 +51,7 @@ async function user(email: string, role: 'player' | 'staff' | 'owner' = 'player'
   const sub = randomUUID();
   await db.query(`insert into auth.users (id, email) values ($1, $2)`, [sub, email]);
   const who = { sub, email };
-  await call(who, 'ensure_profile', { p_club: CLUB, p_name: email.split('@')[0], p_consent: true });
+  await call(who, 'ensure_profile', { p_club: CLUB, p_name: email.split('@')[0], p_phone: '0917 123 4567', p_consent: true });
   if (role !== 'player') await db.query(`update public.profiles set role = $1 where id = $2`, [role, sub]);
   return who;
 }
@@ -80,6 +82,7 @@ beforeEach(async () => {
   await db.exec(FIX7);
   await db.exec(FIX8);
   await db.exec(FIX9);
+  await db.exec(FIX10);
   await db.exec(SEED);
 });
 
@@ -328,7 +331,7 @@ describe('grants and privacy (§10)', () => {
   it('first sign-in needs privacy consent', async () => {
     const sub = randomUUID();
     await db.query(`insert into auth.users (id, email) values ($1, 'new@x.test')`, [sub]);
-    expect(await errOf(call({ sub, email: 'new@x.test' }, 'ensure_profile', { p_club: CLUB, p_name: 'New' }))).toBe('consent_required');
+    expect(await errOf(call({ sub, email: 'new@x.test' }, 'ensure_profile', { p_club: CLUB, p_name: 'New', p_phone: '09171234567' }))).toBe('consent_required');
   });
 });
 
@@ -666,3 +669,57 @@ async function insertBooking(who: Who, from: string, to: string, status: string,
     select club_id, court_id, slot, 'booking', 'active', id from public.bookings where id = $1`, [r.rows[0].id]);
   return r.rows[0].id;
 }
+
+describe('owner answers (2026-11-28)', () => {
+  const newUser = async (email: string) => {
+    const sub = randomUUID();
+    await db.query(`insert into auth.users (id, email) values ($1, $2)`, [sub, email]);
+    return { sub, email };
+  };
+
+  it('sign-up needs a name and a real PH mobile number, stored as 09XXXXXXXXX', async () => {
+    const u = await newUser('p@x.test');
+    expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: ' ', p_phone: '09171234567', p_consent: true }))).toBe('name_required');
+    expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_consent: true }))).toBe('phone_required');
+    expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_phone: '12345', p_consent: true }))).toBe('phone_bad');
+    const me = await call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_phone: '+63 917 123 4567', p_consent: true });
+    expect(me.contact.phone).toBe('09171234567');
+    expect(me.contact.needs_details).toBe(false);
+  });
+
+  it('an older account without a phone is asked for one, and can add it', async () => {
+    const u = await user('old@x.test');
+    await db.query(`update public.contacts set phone = null where email = 'old@x.test'`);
+    expect((await call(u, 'me', {})).contact.needs_details).toBe(true);
+    const me = await call(u, 'ensure_profile', { p_club: CLUB, p_name: '', p_phone: '0998 765 4321' });
+    expect(me.contact.phone).toBe('09987654321');
+    expect(me.contact.needs_details).toBe(false);
+  });
+
+  it('club info carries hours and address; settings make whole-hour bookings from 10:00', async () => {
+    await db.exec(CLUB_SET);
+    const c = await call(null, 'club_info', {});
+    expect(c.slot_minutes).toEqual([60, 120]);
+    expect(c.address).toContain('Las Piñas');
+    expect(c.hours[0]).toEqual({ weekday: 0, opens: '10:00', closes: '21:00' });
+    const a = await user('a@x.test');
+    expect(await errOf(call(a, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '13:30'), p_minutes: 60, p_client_request_id: randomUUID() }))).toBe('bad_start');
+    expect(await errOf(call(a, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '09:00'), p_minutes: 60, p_client_request_id: randomUUID() }))).toBe('closed');
+  });
+
+  it('reminders: one 3 h before the game, none for a last-minute booking; one before the refund deadline', async () => {
+    const a = await user('a@x.test');
+    const soon = await insertBooking(a, `now() + interval '1 hour'`, `now() + interval '2 hours'`, 'confirmed');
+    await db.query(`update public.bookings set created_at = now() - interval '1 day' where id = $1`, [soon]);
+    const lastMinute = await insertBooking(a, `now() + interval '2 hours'`, `now() + interval '3 hours'`, 'confirmed');
+    const later = await insertBooking(a, `now() + interval '30 hours'`, `now() + interval '31 hours'`, 'confirmed', 'verified');
+    await db.query(`update public.bookings set created_at = now() - interval '2 days', dp_at = now() - interval '2 days' where id = $1`, [later]);
+    // refund deadline with a 24 h window = 6 h from now → inside the 12 h reminder window
+    const q = async () => (await db.query<{ r: any }>(`select public.queue_reminders() as r`)).rows[0].r;
+    expect(await q()).toEqual({ reminder: 1, refund_deadline: 1 });
+    expect(await q()).toEqual({ reminder: 0, refund_deadline: 0 }); // never twice
+    const kinds = (await db.query<{ booking_id: string; kind: string }>(`select booking_id, kind from public.notifications order by id`)).rows;
+    expect(kinds).toEqual([{ booking_id: soon, kind: 'reminder' }, { booking_id: later, kind: 'refund_deadline' }]);
+    expect(kinds.some((k) => k.booking_id === lastMinute)).toBe(false);
+  });
+});

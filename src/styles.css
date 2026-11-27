@@ -441,3 +441,9 @@ table.t tr:last-child td { border-bottom: 0; }
 .dp-ref { margin-top: 4px; font-family: var(--display); font-weight: 800; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
 .ticket .stub.wait { background: var(--honey); color: var(--honey-deep); }
 @media (max-width: 380px) { .dp-pay { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
+
+/* find us + language toggle (2026-11-28) */
+.find { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+.find h2 { font-size: clamp(1.25rem, 3.4vw, 1.75rem); max-width: 30ch; }
+.btn.lang { min-width: 44px; font-weight: 800; letter-spacing: .04em; }
+.dp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }

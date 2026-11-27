@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { DpPay, dpLine } from '../components/DpPay';
+import { ahead } from '../components/BookingSheet';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { SignIn } from '../components/SignIn';
 import { useApp } from '../ctx';
 import { STATUS_LABEL, errText, fmtTime, peso, useLoad, type Booking } from '../lib';
+import { LOCALE, t } from '../i18n';
 
 export function MyBookings() {
   const { me, club, toast } = useApp();
@@ -18,8 +20,8 @@ export function MyBookings() {
   if (!me?.profile) {
     return (
       <section className="wrap section" style={{ maxWidth: 460 }}>
-        <span className="eyebrow">My bookings</span>
-        <h2 style={{ margin: '10px 0 22px' }}>Sign in to see your courts</h2>
+        <span className="eyebrow">{t('My bookings')}</span>
+        <h2 style={{ margin: '10px 0 22px' }}>{t('Sign in to see your courts')}</h2>
         <div className="card"><SignIn onDone={() => reload()} /></div>
       </section>
     );
@@ -31,13 +33,13 @@ export function MyBookings() {
     || (b.status === 'held' && liveHold(b)) || (b.status === 'awaiting_dp' && (b.dp_status === 'submitted' || liveHold(b))))).reverse();
   const past = (data ?? []).filter((b) => !upcoming.includes(b));
   const courtIdx = (id: string) => Math.max(0, club.courts.findIndex((c) => c.id === id)) % 2;
-  const dayPart = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString('en-PH', { ...o, timeZone: club.timezone });
+  const dayPart = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString(LOCALE, { ...o, timeZone: club.timezone });
 
   async function cancel(b: Booking) {
     const keep = b.dp_status === 'verified' && now > new Date(b.start).getTime() - (club.dp?.refund_min ?? 1440) * 60e3;
-    if (!confirm(`Cancel ${b.court_name} at ${fmtTime(b.start)}?${keep ? ` Your ${peso(b.dp_cents ?? 0)} reservation fee won't be refunded.` : ''}`)) return;
+    if (!confirm(t('Cancel {court} at {time}?', { court: b.court_name, time: fmtTime(b.start) }) + (keep ? ' ' + t('Your {fee} won’t be refunded (less than {t} before).', { fee: peso(b.dp_cents ?? 0), t: ahead(club.dp?.refund_min ?? 1440) }) : ''))) return;
     setBusyId(b.id);
-    try { await api.rpc('cancel_booking', { p_booking: b.id }); toast('Booking cancelled'); reload(true); }
+    try { await api.rpc('cancel_booking', { p_booking: b.id }); toast(t('Booking cancelled')); reload(true); }
     catch (e) { toast(errText(e), 'err'); }
     finally { setBusyId(null); }
   }
@@ -45,13 +47,18 @@ export function MyBookings() {
   // a hold left behind by a refresh or Back can be finished here
   async function finish(b: Booking) {
     setBusyId(b.id);
-    try { await api.rpc('confirm_booking', { p_booking: b.id }); toast(`Booked · ${b.ref_code}`); }
+    try {
+      const r = await api.rpc<Booking>('confirm_booking', { p_booking: b.id });
+      // a fee-required booking isn't booked yet: go straight to paying it
+      if (r.status === 'awaiting_dp') { setPaying(r); toast(t('Pay the reservation fee to keep it'), 'info'); }
+      else toast(`${t('Booked')} · ${r.ref_code}`);
+    }
     catch (e) { toast(errText(e), 'err'); }
     finally { setBusyId(null); reload(true); }
   }
   async function letGo(b: Booking) {
     setBusyId(b.id);
-    try { await api.rpc('cancel_booking', { p_booking: b.id }); toast('Hold released'); }
+    try { await api.rpc('cancel_booking', { p_booking: b.id }); toast(t('Hold released')); }
     catch (e) { toast(errText(e), 'err'); }
     finally { setBusyId(null); reload(true); }
   }
@@ -71,15 +78,15 @@ export function MyBookings() {
         </div>
         <div className="row actions">
           {b.status === 'held' && <>
-            <button className="btn sm accent" disabled={busyId === b.id} onClick={() => finish(b)}>{busyId === b.id ? <Spinner /> : 'Confirm'}</button>
-            <button className="btn sm ghost" disabled={busyId === b.id} onClick={() => letGo(b)}>Let go</button>
+            <button className="btn sm accent" disabled={busyId === b.id} onClick={() => finish(b)}>{busyId === b.id ? <Spinner /> : t('Confirm')}</button>
+            <button className="btn sm ghost" disabled={busyId === b.id} onClick={() => letGo(b)}>{t('Let go')}</button>
           </>}
           {b.status === 'awaiting_dp' && b.dp_status === 'due' && !dim && <>
-            <button className="btn sm accent" onClick={() => setPaying(b)}>Pay fee</button>
-            <button className="btn sm ghost" disabled={busyId === b.id} onClick={() => letGo(b)}>Let go</button>
+            <button className="btn sm accent" onClick={() => setPaying(b)}>{t('Pay')}</button>
+            <button className="btn sm ghost" disabled={busyId === b.id} onClick={() => letGo(b)}>{t('Let go')}</button>
           </>}
-          {canCancel && <button className="btn sm danger" disabled={busyId === b.id} onClick={() => cancel(b)}>{busyId === b.id ? <Spinner /> : 'Cancel'}</button>}
-          {b.status === 'confirmed' && !canCancel && !dim && <span className="tiny faint">Call the desk to cancel</span>}
+          {canCancel && <button className="btn sm danger" disabled={busyId === b.id} onClick={() => cancel(b)}>{busyId === b.id ? <Spinner /> : t('Cancel')}</button>}
+          {b.status === 'confirmed' && !canCancel && !dim && <span className="tiny faint">{t('Too late to cancel online. Ask the desk.')}</span>}
         </div>
       </div>
     );
@@ -89,35 +96,35 @@ export function MyBookings() {
     <section className="wrap section stack" style={{ maxWidth: 720, gap: 28 }}>
       <div className="spread" style={{ alignItems: 'end' }}>
         <div>
-          <span className="eyebrow">My bookings</span>
-          <h2 style={{ marginTop: 10 }}>Hi, {me.contact?.name.split(' ')[0] || 'there'}</h2>
+          <span className="eyebrow">{t('My bookings')}</span>
+          <h2 style={{ marginTop: 10 }}>{t('Hi, {name}', { name: me.contact?.name.split(' ')[0] || t('there') })}</h2>
           <div className="row" style={{ marginTop: 10 }}>
-            {me.contact?.is_member && <span className="tag peri">Member</span>}
-            {!!me.contact?.strikes && <span className="tag rose">{me.contact.strikes} no-show{me.contact.strikes > 1 ? 's' : ''}</span>}
+            {me.contact?.is_member && <span className="tag peri">{t('Member')}</span>}
+            {!!me.contact?.strikes && <span className="tag rose">{t(me.contact.strikes > 1 ? '{n} no-shows' : '{n} no-show', { n: me.contact.strikes })}</span>}
           </div>
         </div>
-        <a className="btn accent" href="#/">Book a court</a>
+        <a className="btn accent" href="#/">{t('Book a court')}</a>
       </div>
       {error ? <ErrorBox text={errText(error)} onRetry={() => reload()} />
         : loading && !data ? <Loading />
         : (
           <>
             <div className="stack">
-              <h3>Upcoming</h3>
+              <h3>{t('Upcoming')}</h3>
               {upcoming.length ? <div className="list">{upcoming.map((b) => <Item key={b.id} b={b} />)}</div>
-                : <div className="card"><Empty title="Nothing booked yet"><a href="#/" className="link">Find an open court</a></Empty></div>}
+                : <div className="card"><Empty title={t('Nothing booked yet')}><a href="#/" className="link">{t('Find an open court')}</a></Empty></div>}
             </div>
             {past.length > 0 && (
               <div className="stack">
-                <h3>History</h3>
+                <h3>{t('History')}</h3>
                 <div className="list">{past.map((b) => <Item key={b.id} b={b} dim />)}</div>
               </div>
             )}
           </>
         )}
       {paying && (
-        <Sheet onClose={() => setPaying(null)} title="Pay the reservation fee">
-          <DpPay booking={paying} onDone={() => { setPaying(null); toast('Fee sent · the desk will confirm'); reload(true); }} />
+        <Sheet onClose={() => setPaying(null)} title={t('Pay the reservation fee')}>
+          <DpPay booking={paying} onDone={() => { setPaying(null); toast(t('Sent · the desk will confirm')); reload(true); }} />
         </Sheet>
       )}
     </section>

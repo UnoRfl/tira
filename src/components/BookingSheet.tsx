@@ -6,9 +6,12 @@ import { isPrimePick, lengthsThatFit, type Pick } from './CourtGrid';
 import { DpPay } from './DpPay';
 import { BrandImg, Sheet, Spinner } from './Sheet';
 import { SignIn } from './SignIn';
+import { t } from '../i18n';
 
 type Stage = 'pick' | 'verify' | 'confirm' | 'dp' | 'sent' | 'done';
-const LEN: Record<number, string> = { 60: '1 hour', 90: '1½ hours', 120: '2 hours' };
+const LEN: Record<number, string> = { 60: t('1 hour'), 90: t('1½ hours'), 120: t('2 hours') };
+/** 2880 → "2 days", 240 → "4 h" */
+export const ahead = (min: number) => (min >= 1440 && min % 1440 === 0 ? t('{n} days', { n: min / 1440 }) : t('{n} h', { n: Math.round(min / 60) }));
 
 export function BookingSheet({ av, pick, onClose, onChanged }: {
   av: Availability; pick: Pick; onClose: () => void; onChanged: () => void;
@@ -126,11 +129,12 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
   const Hold = left !== null && stage !== 'done' && (
     <div className="hold" aria-live="polite">
       <div className={`hold-bar ${left < 60 ? 'low' : ''}`}><i style={{ width: `${(left / holdTotal) * 100}%` }} /></div>
-      <div className="hold-label"><span>Held for you</span><span className="num">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
+      <div className="hold-label"><span>{t('Held for you')}</span><span className="num">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
     </div>
   );
 
-  const title = { pick: 'Book this court', verify: 'Verify your email', confirm: 'Confirm booking', dp: 'Pay the reservation fee', sent: 'Fee sent', done: 'You’re booked' }[stage];
+  const title = { pick: t('Book this court'), verify: t('Verify your email'), confirm: t('Confirm booking'), dp: t('Pay the reservation fee'), sent: t('Fee sent'), done: t('You’re booked') }[stage];
+  const paidFull = !!booking?.dp_cents && booking.dp_cents >= booking.price_cents;
   const dpDue = booking?.dp_cents ?? 0;
   const ticket = stage === 'done' || stage === 'sent';
 
@@ -140,23 +144,24 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
         {ticket && booking ? (
           <>
             {stage === 'done' && <BrandImg name="success.png" className="success-art" />}
-            {stage === 'sent' && <div className="note info"><span>The desk checks your fee, then emails you.</span></div>}
-            <div className="ticket" aria-label={`Booking code ${booking.ref_code}`}>
-              <div className={`stub ${stage === 'sent' ? 'wait' : ''}`}><small>{stage === 'sent' ? 'Waiting for the desk' : 'Show this at the desk'}</small><div className="code">{booking.ref_code}</div></div>
+            {stage === 'sent' && <div className="note info"><span>{t('The desk checks your payment, then emails you.')}</span></div>}
+            <div className="ticket" aria-label={t('Booking code {code}', { code: booking.ref_code })}>
+              <div className={`stub ${stage === 'sent' ? 'wait' : ''}`}><small>{stage === 'sent' ? t('Waiting for the desk') : t('Show this at the desk')}</small><div className="code">{booking.ref_code}</div></div>
               <div className="tear" />
               <div className="info">
-                <div><small>Court</small><b>{booking.court_name}</b></div>
-                <div><small>Date</small><b>{fmtDayLong(booking.start, club.timezone).split(',').slice(0, 2).join(',')}</b></div>
-                <div><small>Time</small><b>{fmtTime(booking.start, club.timezone)} – {fmtTime(booking.end, club.timezone)}</b></div>
-                {booking.dp_cents ? <>
-                  <div><small>Fee paid</small><b>{peso(booking.dp_cents)}</b></div>
-                  <div><small>At desk</small><b>{peso(booking.price_cents - booking.dp_cents)}</b></div>
-                </> : <div><small>Pay at desk</small><b>{peso(booking.price_cents)}</b></div>}
+                <div><small>{t('Court')}</small><b>{booking.court_name}</b></div>
+                <div><small>{t('Date')}</small><b>{fmtDayLong(booking.start, club.timezone).split(',').slice(0, 2).join(',')}</b></div>
+                <div><small>{t('Time')}</small><b>{fmtTime(booking.start, club.timezone)} – {fmtTime(booking.end, club.timezone)}</b></div>
+                {paidFull ? <div><small>{stage === 'sent' ? t('Sent by GCash') : t('Paid in full')}</small><b>{peso(booking.dp_cents!)}</b></div>
+                : booking.dp_cents ? <>
+                  <div><small>{t('Fee paid')}</small><b>{peso(booking.dp_cents)}</b></div>
+                  <div><small>{t('At desk')}</small><b>{peso(booking.price_cents - booking.dp_cents)}</b></div>
+                </> : <div><small>{t('Pay at desk')}</small><b>{peso(booking.price_cents)}</b></div>}
               </div>
             </div>
             <div className="row">
-              <a className="btn grow" href="#/me" onClick={onClose}>My bookings</a>
-              <button className="btn primary grow" onClick={onClose}>Done</button>
+              <a className="btn grow" href="#/me" onClick={onClose}>{t('My bookings')}</a>
+              <button className="btn primary grow" onClick={onClose}>{t('Done')}</button>
             </div>
           </>
         ) : (
@@ -168,18 +173,18 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
 
         {stage === 'pick' && (
           <>
-            <div className="options" role="radiogroup" aria-label="Length">
+            <div className="options" role="radiogroup" aria-label={t('Length')}>
               {club.slot_minutes.map((m) => (
                 <button key={m} role="radio" aria-checked={minutes === m} className="option" disabled={!fits.includes(m)} onClick={() => setMinutes(m)}>
                   <b>{LEN[m] ?? `${m} min`}</b>
-                  <span>{fits.includes(m) ? peso((club.price_per_hour_cents * m) / 60) : 'Not free'}</span>
+                  <span>{fits.includes(m) ? peso((club.price_per_hour_cents * m) / 60) : t('Not free')}</span>
                 </button>
               ))}
             </div>
-            {prime && !signedIn && <div className="note info"><span>Peak time. Verify your email first.</span></div>}
+            {prime && !signedIn && <div className="note info"><span>{t('Peak time. Verify your email first.')}</span></div>}
             {err && <div className="note err">{err}</div>}
             <button className="btn primary lg block" onClick={start} disabled={busy || !fits.length}>
-              {busy ? <Spinner /> : signedIn ? `Hold · ${peso(price)}` : 'Continue'}
+              {busy ? <Spinner /> : signedIn ? `${t('Hold')} · ${peso(price)}` : t('Continue')}
             </button>
           </>
         )}
@@ -190,11 +195,13 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
         {stage === 'confirm' && (
           <>
             {err && <div className="note err">{err}</div>}
-            {dpDue > 0 && <div className="note info"><span>{peso(dpDue)} reservation fee by GCash or Maya, taken off your total</span></div>}
+            {dpDue > 0 && <div className="note info"><span>{dpDue >= (booking?.price_cents ?? price)
+              ? t('This slot is paid ahead: {fee} by GCash or Maya.', { fee: peso(dpDue) })
+              : t('{fee} reservation fee by GCash or Maya, taken off your total', { fee: peso(dpDue) })}</span></div>}
             <button className="btn accent lg block" onClick={confirm} disabled={busy}>
-              {busy ? <Spinner /> : dpDue > 0 ? `Pay ${peso(dpDue)} fee` : `Confirm · ${peso(booking?.price_cents ?? price)}`}
+              {busy ? <Spinner /> : dpDue > 0 ? t('Pay {fee}', { fee: peso(dpDue) }) : `${t('Confirm')} · ${peso(booking?.price_cents ?? price)}`}
             </button>
-            {!dpDue && <p className="muted tiny" style={{ textAlign: 'center' }}>Pay at the desk · free cancellation up to {club.cancel_cutoff_min / 60} h before</p>}
+            {!dpDue && <p className="muted tiny" style={{ textAlign: 'center' }}>{t('Pay at the desk · free cancellation up to {t} before', { t: ahead(club.cancel_cutoff_min) })}</p>}
           </>
         )}
 

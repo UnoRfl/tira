@@ -15,7 +15,7 @@ type Note = {
   id: number; kind: string; email: string; name: string | null; club: string; timezone: string;
   payload: {
     ref_code: string; court_name: string; start: string; end: string; price_cents: number; currency: string; from?: { start: string };
-    dp_cents?: number; dp_status?: string; gcash_name?: string; gcash_number?: string; pay_by?: string; strikes?: number; limit?: number;
+    dp_cents?: number; dp_status?: string; gcash_name?: string; gcash_number?: string; pay_by?: string; strikes?: number; limit?: number; refund_by?: string;
   };
 };
 
@@ -44,17 +44,25 @@ function compose(n: Note) {
   const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH')}`;
   const price = p.price_cents ? peso(p.price_cents) : '';
   const dp = p.dp_cents ? peso(p.dp_cents) : '';
-  const balance = p.dp_cents ? peso(p.price_cents - p.dp_cents) : '';
+  const balanceCents = p.dp_cents ? p.price_cents - p.dp_cents : p.price_cents;
+  const balance = peso(balanceCents);
+  const refundBy = p.refund_by ? `${when(n, p.refund_by).day}, ${when(n, p.refund_by).time}` : '';
   const payBy = p.pay_by ? new Date(p.pay_by).toLocaleTimeString('en-PH', { timeZone: n.timezone, hour: 'numeric', minute: '2-digit' }) : '';
   const dpAfterCancel = p.dp_status === 'refund_due' ? ` We'll send back your ${dp} reservation fee.`
-    : p.dp_status === 'forfeited' ? ` Your ${dp} reservation fee is kept, since it was less than a day before.` : '';
+    : p.dp_status === 'forfeited' ? ` Your ${dp} payment is kept, since it was cancelled after the refund deadline.` : '';
   const copy: Record<string, { tag: string; subject: string; title: string; line: string; pill: string }> = {
     booking_confirmed: { tag: 'Booked', subject: `Booked: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your court is booked',
-      line: p.dp_status === 'verified' ? `Reservation fee of ${dp} received. Pay the other ${balance} at the club. Show this code at the desk.` : 'Show this code at the desk when you arrive. Pay at the club.', pill: '#c8f169' },
+      line: p.dp_status === 'verified'
+        ? (balanceCents > 0 ? `Reservation fee of ${dp} received. Pay the other ${balance} at the club. Show this code at the desk.` : `Payment of ${dp} received, paid in full. Show this code at the desk.`) + ' Cancel at least 2 days before to get it back.'
+        : 'Show this code at the desk when you arrive. Pay at the club.', pill: '#c8f169' },
+    reminder: { tag: 'Reminder', subject: `Today: ${p.court_name} at ${w.time}`, title: 'See you on court soon',
+      line: (p.dp_status === 'verified' && balanceCents <= 0 ? 'You’re paid in full.' : `Pay ${balance} at the desk.`) + ' Show this code when you arrive. Can’t make it? Cancel in My bookings so someone else can play.', pill: '#c8f169' },
+    refund_deadline: { tag: 'Refund deadline', subject: `Last chance to cancel with a refund: ${w.day} ${w.time}`, title: 'Last chance for a refund',
+      line: `Can’t make it? Cancel in My bookings before ${refundBy} and we’ll send back your ${dp}. After that, it can’t be refunded.`, pill: '#fbe39a' },
     cancelled: { tag: 'Cancelled', subject: `Cancelled: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your booking is cancelled', line: 'The court is free for someone else now.' + dpAfterCancel + ' Book again any time.', pill: '#ece6dc' },
     cancelled_by_club: { tag: 'Cancelled by the club', subject: `The club cancelled your booking (${w.day})`, title: 'The club cancelled your booking', line: 'Sorry about this.' + dpAfterCancel + ' Book another time or ask at the desk.', pill: '#ffd7c9' },
     dp_due: { tag: 'Reservation fee', subject: `Pay your ${dp} reservation fee: ${p.court_name}, ${w.day} ${w.time}`, title: 'Pay your reservation fee',
-      line: `Send ${dp} by GCash or Maya${p.gcash_number ? ` to ${p.gcash_number}${p.gcash_name ? ` (${p.gcash_name})` : ''}` : ''}${payBy ? ` before ${payBy}` : ''}, then type the reference number in My bookings. It comes off your total, and the desk confirms it.`, pill: '#fbe39a' },
+      line: `Send ${dp} by GCash${p.gcash_number ? ` to ${p.gcash_number}${p.gcash_name ? ` (${p.gcash_name})` : ''}` : ''}${payBy ? ` before ${payBy}` : ''}, then type the reference number in My bookings. The desk confirms it.`, pill: '#fbe39a' },
     dp_rejected: { tag: 'Fee not found', subject: `We couldn't find your reservation fee (${w.day})`, title: "We couldn't find your reservation fee",
       line: 'The court has been freed. If you did pay, reply to this email with your receipt and the desk will sort it out.', pill: '#ffd7c9' },
     no_show: { tag: 'Missed booking', subject: `Missed booking: ${p.court_name}, ${w.day}`, title: 'We missed you',
@@ -86,7 +94,7 @@ function compose(n: Note) {
 <p style="margin:22px 0 0;font-size:15px;line-height:1.55;color:#605b6b;">${esc(c.line)}</p>
 <p style="margin:22px 0 0;"><a href="${SITE}#/me" style="display:inline-block;background:#23212b;color:#fbf8f3;text-decoration:none;font-weight:800;font-size:14px;padding:12px 20px;border-radius:14px;">My bookings</a></p>
 </td></tr>
-<tr><td align="center" style="padding:22px 8px 0;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#9893a2;">Tira · 2 pickleball courts · ₱500 per hour</td></tr>
+<tr><td align="center" style="padding:22px 8px 0;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#9893a2;">Tira · 2 pickleball courts · KM 19, 316 Real St., Talon Uno, Las Piñas City</td></tr>
 </table></td></tr></table></body></html>`;
   const text = `${c.title}\n\n${w.day}, ${w.time}${w.end ? '–' + w.end : ''} · ${p.court_name}\nCode: ${p.ref_code}${price ? ' · ' + price : ''}\n\n${c.line}\n\nMy bookings: ${SITE}#/me`;
   return { subject: c.subject, html, text };

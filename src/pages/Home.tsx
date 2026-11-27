@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
 import { BookingSheet } from '../components/BookingSheet';
-import { CourtGrid, markFetched, nextOpen, type Pick } from '../components/CourtGrid';
-import { BrandImg, Empty, ErrorBox } from '../components/Sheet';
+import { CourtGrid, cellStates, markFetched, type Pick } from '../components/CourtGrid';
+import { Empty, ErrorBox } from '../components/Sheet';
+import { Rally, glowMove } from '../components/Rally';
 import { useApp } from '../ctx';
-import { errText, fmtTime, hoursText, localDate, peso, useLoad, usePoll, type Availability } from '../lib';
+import { errText, fmtTime, hoursText, localDate, useLoad, usePoll, type Availability, type Club } from '../lib';
 import { LOCALE, t } from '../i18n';
 
 export function Home() {
@@ -27,7 +28,7 @@ export function Home() {
   const otherAv = useLoad(() => onToday ? Promise.resolve(null)
     : api.rpc<Availability>('availability', { p_club: club.id, p_date: today }).then(markFetched), [club.id, today, onToday]);
   const todayAv = { data: onToday ? av : otherAv.data, reload: (q?: boolean) => (onToday ? Promise.resolve() : otherAv.reload(q)) };
-  const next = todayAv.data ? nextOpen(todayAv.data, club) : null;
+  const ticker = tickerItems(todayAv.data, club);
 
   const days = Array.from({ length: club.member_window_days + 1 }, (_, i) => localDate(i, club.timezone));
   const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00+08:00').toLocaleDateString(LOCALE, { ...o, timeZone: club.timezone });
@@ -37,44 +38,33 @@ export function Home() {
 
   return (
     <>
-      <section className="hero wrap" aria-labelledby="hero-title">
-        <div>
-          <span className="eyebrow">{t('Pickleball · {n} courts', { n: club.courts.length })}</span>
-          <h1 id="hero-title">{t('Your court,')}<br /><em>{t('ready')}</em> {t('when you are.')}</h1>
-          <p className="lead">{t('See both courts live, hold a slot in one tap and show your code at the desk.')}</p>
-          <div className="row" style={{ gap: 12 }}>
-            <a className="btn primary lg" href="#book">{t('Book a court')}</a>
-            <a className="btn lg" href="#how">{t('How it works')}</a>
-          </div>
-          <div className="facts">
-            <div><b>{peso(club.price_per_hour_cents)}</b><span>{t('per court-hour')}</span></div>
-            {hoursText(club) && <div><b>{hoursText(club)}</b><span>{t('open daily')}</span></div>}
-            <div><b>{t('{n} days', { n: club.public_window_days })}</b><span>{t('book ahead')}</span></div>
-          </div>
-        </div>
-        <div className="hero-visual">
-          <div className="hero-frame"><BrandImg name="hero.jpg" alt={t('Players on a pickleball court')} /></div>
-          <a className="float-card" href="#book" onClick={() => setDate(today)}>
-            <span className="sw" style={{ background: next ? (next.courtIdx ? 'var(--peri)' : 'var(--sage)') : 'var(--bg-deep)' }}>
-              {next ? next.court.replace(/\D/g, '') : '–'}
-            </span>
-            <span>
-              <small>{next ? t('Next open') : t('Today')}</small>
-              <b>{next ? `${next.court} · ${fmtTime(next.start, club.timezone)}`
-                : !todayAv.data ? '…'
-                : todayAv.data.closed || Date.now() >= new Date(todayAv.data.closes!).getTime() ? t('Closed · book tomorrow')
-                : t('All booked up')}</b>
-            </span>
-          </a>
-        </div>
-      </section>
-
-      <section id="book" className="section wrap" aria-labelledby="book-title" style={{ scrollMarginTop: 72 }}>
-        <div className="section-head">
+      <div className="hero-band dark gridbg glow-host" onMouseMove={glowMove}>
+        <span className="glow" aria-hidden />
+        <section className="hero wrap" aria-labelledby="hero-title">
           <div>
-            <span className="eyebrow">{t('Live availability')}</span>
-            <h2 id="book-title" style={{ marginTop: 10 }}>{t('Pick a time')}</h2>
+            <h1 id="hero-title" className="wipe" aria-label={`${t('Ready when')} ${t('you are.')}`}>
+              <span className="tx-speed" aria-hidden>{t('Ready when')}</span>
+              <span className="tx-speed" aria-hidden>{t('you are.')}</span>
+            </h1>
+            <div className="row" style={{ gap: 10 }}>
+              <a className="btn primary lg" href="#book" onClick={() => setDate(today)}>{t('Book a court')} <span aria-hidden>→</span></a>
+              <a className="btn lg" href="#how">{t('How it works')}</a>
+            </div>
           </div>
+          <div className="hero-visual"><Rally label={t('A pickleball rally across a court')} /></div>
+        </section>
+      </div>
+
+      <div className="over">
+      <div className="ticker" role="status" aria-label={ticker.join('. ')}>
+        <div className="ticker-run" aria-hidden>
+          {[0, 1].map((k) => ticker.map((x, i) => <span key={`${k}-${i}`}>{x} <i>✕</i></span>))}
+        </div>
+      </div>
+
+      <section id="book" className="section wrap" aria-labelledby="book-title" style={{ scrollMarginTop: 68 }}>
+        <div className="section-head">
+          <h2 id="book-title" className="tx-grid">{t('Pick a time')}</h2>
           {me?.contact?.is_member && <span className="tag peri">{t('Member · books {n} days ahead', { n: club.member_window_days })}</span>}
         </div>
 
@@ -92,61 +82,74 @@ export function Home() {
           })}
         </div>
 
-        <div className="card board">
+        <div className="board dark gridbg br glow-host" onMouseMove={glowMove}>
+          <span className="glow" aria-hidden />
           {error ? <ErrorBox text={errText(error)} onRetry={() => reload()} />
             : loading && !av ? <GridSkeleton />
             : av?.closed ? <Empty title={t('Closed this day')} />
             : after ? <Empty title={t('Closed for today')}>{t('Pick another day above.')}</Empty>
-            : av && <>
+            : av && <div>
               {locked && <div className="note info" style={{ marginBottom: 14 }}><span>{t('Members book up to {m} days ahead. Everyone else, up to {p}.', { m: club.member_window_days, p: club.public_window_days })}</span></div>}
               <CourtGrid av={av} club={club} pick={pick} onPick={(p) => (locked ? toast(t('Members only this far ahead'), 'info') : setPick(p))} onMine={() => { location.hash = '/me'; }} />
-            </>}
+            </div>}
           <div className="legend" aria-hidden>
-            <span><i style={{ background: 'var(--surface)', boxShadow: '0 0 0 1px var(--hair)' }} />{t('Open')}</span>
-            <span><i style={{ background: 'var(--bg-deep)' }} />{t('Booked')}</span>
-            <span><i style={{ background: 'var(--lime)' }} />{t('Yours')}</span>
-            <span><i className="dot" style={{ background: '#ff9a5c' }} />{t('Peak, verify first')}</span>
+            <span><i className="l-open" />{t('Open')}</span>
+            <span><i className="l-taken" />{t('Booked')}</span>
+            <span><i className="l-peak" />{t('Peak')}</span>
+            <span><i className="l-mine" />{t('Yours')}</span>
           </div>
         </div>
       </section>
 
-      <section id="how" className="section wrap" aria-labelledby="how-title" style={{ scrollMarginTop: 72 }}>
-        <div className="section-head"><div><span className="eyebrow">{t('Three steps')}</span><h2 id="how-title" style={{ marginTop: 10 }}>{t('How it works')}</h2></div></div>
-        <div className="how">
-          {[
-            ['how-1.png', 'var(--sage)', 'Tap an open slot', 'It’s held for you while you finish.'],
-            ['how-2.png', 'var(--peri)', 'Type your code', 'We email a 6-digit code. Only the first time.'],
-            ['how-3.png', 'var(--peach)', 'Show it and play', club.dp?.enabled ? 'Peak and 2-hour slots are paid ahead by GCash. Others pay at the desk.' : 'Pay at the desk, then hit the court.'],
-          ].map(([img, tint, h, s], i) => (
-            <div className="step" key={img}>
-              <div className="art" style={{ ['--tint' as any]: tint }}><BrandImg name={img} /></div>
-              <div className="body"><small>0{i + 1}</small><h3>{t(h)}</h3><p className="muted small">{t(s)}</p></div>
-            </div>
+      <section id="how" className="section wrap" aria-labelledby="how-title" style={{ scrollMarginTop: 68, borderTop: '1px solid var(--hair)' }}>
+        <div className="section-head"><h2 id="how-title" className="tx-scan">{t('How it works')}</h2></div>
+        <ol className="how">
+          {['Tap an open slot', 'Type your code', 'Show it and play'].map((h, i) => (
+            <li className="step" key={h}><span className="n" aria-hidden>{i + 1}</span><h3>{t(h)}</h3></li>
           ))}
-        </div>
+        </ol>
       </section>
 
       {club.address && (
-        <section id="find" className="section wrap" aria-labelledby="find-title" style={{ scrollMarginTop: 72 }}>
-          <div className="card find">
+        <section id="find" className="section wrap" aria-labelledby="find-title" style={{ scrollMarginTop: 68, paddingTop: 0 }}>
+          <div className="card br find">
             <div>
-              <span className="eyebrow">{t('Find us')}</span>
-              <h2 id="find-title" style={{ marginTop: 10 }}>{club.address}</h2>
-              <p className="muted small" style={{ marginTop: 8 }}>{hoursText(club) && t('Open daily, {h}', { h: hoursText(club) })}</p>
+              <h2 id="find-title">{club.address}</h2>
+              {hoursText(club) && <p className="muted" style={{ marginTop: 10 }}>{t('Open daily, {h}', { h: hoursText(club) })}</p>}
             </div>
-            <div className="row" style={{ gap: 12 }}>
+            <div className="row" style={{ gap: 10 }}>
               {club.maps_url && <a className="btn primary" href={club.maps_url} target="_blank" rel="noreferrer">{t('Open in Maps')}</a>}
               {club.phone && <a className="btn" href={`tel:${club.phone.replace(/\s/g, '')}`}>{club.phone}</a>}
             </div>
           </div>
         </section>
       )}
+      </div>
 
       {pick && av && (
         <BookingSheet av={av} pick={pick} onClose={() => { setPick(null); reload(true); todayAv.reload(true); }} onChanged={quiet} />
       )}
     </>
   );
+}
+
+/** Live strip under the hero: each court's state right now, then opening hours. */
+function tickerItems(av: Availability | null | undefined, club: Club): string[] {
+  const hours = hoursText(club);
+  const tail = hours ? [t('Open {h}', { h: hours })] : [];
+  if (!av) return [t('Checking the courts'), ...tail];
+  if (av.closed || Date.now() >= new Date(av.closes!).getTime()) return [t('Closed for today'), ...tail];
+  const { times, cols } = cellStates(av, club);
+  const g = club.granularity * 60e3, now = Date.now();
+  const items = av.courts.map((c, ci) => {
+    const col = cols[ci];
+    const r = times.findIndex((x) => x <= now && now < x + g);
+    if (r >= 0 && col[r].kind === 'free') return t('{court} open now', { court: c.name });
+    const nx = col.findIndex((x) => x.kind === 'free' && !x.past);
+    return nx >= 0 ? t('{court} free at {time}', { court: c.name, time: fmtTime(new Date(times[nx]).toISOString(), club.timezone) })
+      : t('{court} full today', { court: c.name });
+  });
+  return [...items, ...tail];
 }
 
 function GridSkeleton() {

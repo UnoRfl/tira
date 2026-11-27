@@ -77,7 +77,7 @@ export const TL_DESK: Record<string, string> = {
   'Moved · {court} {time}': 'Nailipat · {court} {time}',
   'Move {name}': 'Ilipat si {name}',
   'Move booking': 'Ilipat ang booking',
-  'Now: {court} · {day} · {start}–{end}': 'Ngayon: {court} · {day} · {start}–{end}',
+  'Now: {court} · {day} · {start} – {end}': 'Ngayon: {court} · {day} · {start} – {end}',
   'Day': 'Araw',
   'They get an email with the new time.': 'Makakatanggap sila ng email na may bagong oras.',
 

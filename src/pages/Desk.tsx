@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { glowMove } from '../components/Rally';
 import { api } from '../api';
 import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
@@ -23,16 +24,17 @@ export function Desk() {
   usePoll(quiet, 20000);
 
   if (!isStaff) {
-    return <section className="wrap section"><div className="card"><Empty title={t('Staff only')}>{t('Sign in with a desk account.')}</Empty></div></section>;
+    return <section className="wrap section page-dark"><div className="card br"><Empty title={t('Staff only')}>{t('Sign in with a desk account.')}</Empty></div></section>;
   }
 
   const review = day.data?.needs_review.length ?? 0;
   const dpCount = (day.data?.dp_queue?.filter((b) => b.dp_status === 'submitted').length ?? 0) + (day.data?.refunds?.length ?? 0);
   const showDp = !!club.dp?.enabled || !!day.data?.dp_queue?.length || !!day.data?.refunds?.length;
   return (
-    <section className="wrap section stack" style={{ gap: 22 }}>
-      <div className="spread" style={{ alignItems: 'end' }}>
-        <div><span className="eyebrow">{t('Front desk')}</span><h2 style={{ marginTop: 10 }}>{club.name}</h2></div>
+    <section className="wrap section stack page-dark glow-host" style={{ gap: 22 }} onMouseMove={glowMove}>
+      <span className="glow" aria-hidden />
+      <div className="stack" style={{ gap: 18 }}>
+        <h2 className="tx-speed" style={{ fontSize: 'clamp(3.2rem, 8vw, 6rem)' }}>{t('Front desk')}</h2>
         <div className="tabs" role="tablist">
           {(Object.keys(TABS) as Tab[]).filter((k) => k !== 'dp' || showDp).map((k) => (
             <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>
@@ -175,7 +177,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
           <div className="spread"><h3>{found.name} <span className="faint num" style={{ letterSpacing: '.12em', marginLeft: 6 }}>{found.ref_code}</span></h3>
             <button className="btn icon" onClick={() => setFound(null)} aria-label={t('Close')}>✕</button></div>
           <div className="row small muted" style={{ gap: 16 }}>
-            <span>{found.court_name}</span><span>{fmtDay(found.start)} · {fmtTime(found.start)}–{fmtTime(found.end)}</span>
+            <span>{found.court_name}</span><span>{fmtDay(found.start)} · {fmtTime(found.start)} – {fmtTime(found.end)}</span>
             <span className={`status ${found.status}`}>{STATUS_LABEL[found.status]}</span><span>{found.phone || found.email}</span>
           </div>
           <Actions b={found} />
@@ -322,7 +324,7 @@ function Move({ b, onClose, onDone }: { b: Booking; onClose: () => void; onDone:
   return (
     <Sheet onClose={onClose} title={b.name ? t('Move {name}', { name: b.name || t('Guest') }) : t('Move booking')}>
       <form className="stack" style={{ gap: 16 }} onSubmit={save}>
-        <p className="small muted" style={{ margin: 0 }}>{t('Now: {court} · {day} · {start}–{end}', { court: b.court_name, day: fmtDay(b.start), start: fmtTime(b.start), end: fmtTime(b.end) })}</p>
+        <p className="small muted" style={{ margin: 0 }}>{t('Now: {court} · {day} · {start} – {end}', { court: b.court_name, day: fmtDay(b.start), start: fmtTime(b.start), end: fmtTime(b.end) })}</p>
         <div className="options" role="radiogroup" aria-label={t('Court')}>
           {club.courts.map((c) => <button type="button" role="radio" key={c.id} className="option" aria-checked={court === c.id} onClick={() => setCourt(c.id)}><b>{c.name}</b></button>)}
         </div>
@@ -578,7 +580,7 @@ function Block({ onDone }: { onDone: () => void }) {
           {otherBlocks > 0 && <div className="note err">{t('Already blocked in this range.')}</div>}
           {plan.conflicts.filter((c) => c.kind === 'booking').map((c) => (
             <div key={c.id} className="inset stack" style={{ gap: 10 }}>
-              <div><b>{c.name}</b> <span className="small muted">· {c.court_name} {fmtTime(c.start)}–{fmtTime(c.end)} · {c.phone || c.email}</span></div>
+              <div><b>{c.name}</b> <span className="small muted">· {c.court_name} {fmtTime(c.start)} – {fmtTime(c.end)} · {c.phone || c.email}</span></div>
               <div className="row">
                 <div className="tabs">
                   <button aria-pressed={res[c.id]?.action === 'cancel'} onClick={() => setRes((s) => ({ ...s, [c.id]: { ...s[c.id], action: 'cancel' } }))}>{t('Cancel and notify')}</button>

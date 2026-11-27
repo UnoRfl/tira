@@ -155,7 +155,7 @@ export function hoursText(club: Club): string {
   if (!h.length) return '';
   const fmt = (hm: string) => fmtTime(manilaISO('2026-01-05', hm), club.timezone).replace(':00', '').replace(/\s/g, '').toLowerCase();
   const same = h.every((x) => x.opens === h[0].opens && x.closes === h[0].closes);
-  const span = `${fmt(h[0].opens)}–${fmt(h[0].closes)}`;
+  const span = `${fmt(h[0].opens)} – ${fmt(h[0].closes)}`;
   return same && h.length === 7 ? span : span + '*';
 }
 

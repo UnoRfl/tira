@@ -20,8 +20,7 @@ export function MyBookings() {
   if (!me?.profile) {
     return (
       <section className="wrap section" style={{ maxWidth: 460 }}>
-        <span className="eyebrow">{t('My bookings')}</span>
-        <h2 style={{ margin: '10px 0 22px' }}>{t('Sign in to see your courts')}</h2>
+        <h2 className="tx-grid" style={{ margin: '0 0 22px' }}>{t('My bookings')}</h2>
         <div className="card"><SignIn onDone={() => reload()} /></div>
       </section>
     );
@@ -96,8 +95,7 @@ export function MyBookings() {
     <section className="wrap section stack" style={{ maxWidth: 720, gap: 28 }}>
       <div className="spread" style={{ alignItems: 'end' }}>
         <div>
-          <span className="eyebrow">{t('My bookings')}</span>
-          <h2 style={{ marginTop: 10 }}>{t('Hi, {name}', { name: me.contact?.name.split(' ')[0] || t('there') })}</h2>
+          <h2 className="tx-grid">{t('My bookings')}</h2>
           <div className="row" style={{ marginTop: 10 }}>
             {me.contact?.is_member && <span className="tag peri">{t('Member')}</span>}
             {!!me.contact?.strikes && <span className="tag rose">{t(me.contact.strikes > 1 ? '{n} no-shows' : '{n} no-show', { n: me.contact.strikes })}</span>}

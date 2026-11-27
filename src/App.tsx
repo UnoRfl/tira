@@ -1,6 +1,6 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
-import { BrandImg, Loading, ErrorBox, Sheet, Wordmark } from './components/Sheet';
+import { Loading, ErrorBox, Sheet, Wordmark } from './components/Sheet';
 import { SignIn } from './components/SignIn';
 import { AppProvider, useApp } from './ctx';
 import { errText, useHash, type Club } from './lib';
@@ -37,9 +37,9 @@ function Shell() {
             onClick={async () => { await api.reset?.(); location.hash = '/'; location.reload(); }}>{t('Reset')}</button>
         </div>
       )}
-      <header className="top">
+      <header className="top dark">
         <div className="wrap nav">
-          <a className="brand" href="#/" aria-label={`${club.name} home`}><BrandImg name="logo-mark.png" className="brand-mark" /><Wordmark name={club.name} /></a>
+          <a className="brand" href="#/" aria-label={`${club.name} home`}><Wordmark name={club.name} /></a>
           <nav className="navlinks" aria-label={t('Main')}>
             <a href="#/" aria-current={page === 'home' ? 'page' : undefined}>{t('Book')}</a>
             <a href="#/me" aria-current={page === 'me' ? 'page' : undefined}>{t('My bookings')}</a>

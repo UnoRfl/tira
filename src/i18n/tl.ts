@@ -21,6 +21,15 @@ export const TL: Record<string, string> = {
   // home
   'Pickleball · {n} courts': 'Pickleball · {n} court',
   'Your court,': 'Ang court mo,',
+  'Ready when': 'Handa kapag',
+  'you are.': 'handa ka na.',
+  'A pickleball rally across a court': 'Isang rally ng pickleball sa court',
+  '{court} open now': 'Bakante ngayon ang {court}',
+  '{court} free at {time}': 'Bakante ang {court} sa {time}',
+  '{court} full today': 'Puno na ang {court} ngayon',
+  'Open {h}': 'Bukas {h}',
+  'Checking the courts': 'Tinitingnan ang mga court',
+  'Peak': 'Peak',
   'ready': 'handa na',
   'when you are.': 'kapag handa ka na.',
   'See both courts live, hold a slot in one tap and show your code at the desk.':

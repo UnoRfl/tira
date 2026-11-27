@@ -35,7 +35,7 @@ export function DpPay({ booking, onDone }: { booking: Booking; onDone: (b: Booki
       <div className="dp-pay">
         {qr ? <img className="dp-qr" src={qr} alt={t('GCash QR code to pay the fee')} /> : <div className="dp-qr empty" aria-hidden>QR</div>}
         <div className="stack" style={{ gap: 4 }}>
-          <span className="eyebrow">{balance > 0 ? t('Reservation fee') : t('Pay ahead')}</span>
+          <span className="dp-label">{balance > 0 ? t('Reservation fee') : t('Pay ahead')}</span>
           <b className="dp-amt">{peso(amount)}</b>
           <span className="small muted">{t('GCash or Maya')}</span>
           {to.number && (

@@ -7,7 +7,6 @@ export function Privacy() {
   return (
     <section className="wrap section" style={{ maxWidth: 720 }}>
       <div className="card stack" style={{ gap: 16 }}>
-        <span className="eyebrow">{t('Data Privacy Act')}</span>
         <h2>{t('Privacy notice')}</h2>
         <p>{t('{club} is the personal information controller for this booking site under the Data Privacy Act of 2012 (RA 10173).', { club: club.name })}</p>
         <h3>{t('What we keep')}</h3>

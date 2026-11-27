@@ -47,7 +47,7 @@ export function Sheet({ onClose, title, children }: { onClose: () => void; title
   }, [onClose]);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
+      <div className="sheet dark gridbg" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
         <div className="grab" />
         <div className="sheet-head">
           {typeof title === 'string' ? <h2>{title}</h2> : title}

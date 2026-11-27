@@ -65,7 +65,13 @@ peach pieces), slightly bouncing. Isolated, transparent background.
 A single empty sage clay court tile with a small rounded net, one lime ball resting quietly in the
 corner, and a tiny cream cloud floating above. Calm, a little wistful. Isolated, transparent background.
 
-### `og-image.jpg`: link preview when the site is shared
-A wide horizontal version of the hero diorama: two clay pickleball courts (sage and periwinkle) on a
-cream background, the lime ball and paddles on the right two-thirds, with a large calm empty cream
-area on the left third. No text.
+### `og-image.jpg`: link preview when the site is shared (sport-tech, 2026-11-28)
+1200 × 630, JPG. Chats crop it to a square from the centre, so keep the subject in the middle third.
+
+Cinematic night photograph of an empty outdoor pickleball court seen from a high three-quarter angle, deep
+green court surface with crisp white lines, a single neon lime-green pickleball (#C8F169) frozen mid-air just
+above the net with a faint motion trail, the ball and net centred in the frame. Near-black surroundings
+(#0A0B09), the court lit by one cool overhead floodlight so the edges fall off into darkness, a subtle green
+glow on the surface. Thin hairline grid lines faintly overlaid like a broadcast graphic. Moody, premium,
+sports-broadcast feel; colours limited to black, charcoal, deep court green and lime. No people, no text,
+no logos, no watermark, no paddles cut off at the edges.

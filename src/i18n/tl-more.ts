@@ -100,7 +100,10 @@ export const TL_MORE: Record<string, string> = {
   'Finished': 'Tapos',
 
   // map
-  'Open {place} in Maps': 'Buksan ang {place} sa Maps',
+  'Map of {place}': 'Mapa ng {place}',
+  'Zoom in': 'Palakihin',
+  'Zoom out': 'Paliitin',
+  'Back to the club': 'Bumalik sa club',
 
   // help
   'Help': 'Tulong',

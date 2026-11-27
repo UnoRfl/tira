@@ -56,7 +56,7 @@ it should feel like a sports broadcast graphic, not a generic app.
 
 ## Map
 
-The address card carries a small map (`ClubMap.tsx`): OpenStreetMap tiles, toned grayscale-inverted to black, a faint volt grid, a volt ball pin with crosshair and ping. Keep the `© OpenStreetMap` credit (their licence requires it). Coordinates come from `maps_url` (`query=lat,lng`).
+The address card carries a small map (`ClubMap.tsx`): OpenStreetMap tiles, toned grayscale-inverted to black, a faint volt grid, a small (10px) volt ball pin with crosshair and ping. Zoom with +/− (squared black buttons, volt on hover), double-tap, pinch or ctrl+wheel; drag to pan; ◎ recentres. Plain wheel scrolling stays with the page. Keep the `© OpenStreetMap` credit (their licence requires it). Coordinates come from `maps_url` (`query=lat,lng`).
 
 ## Art
 

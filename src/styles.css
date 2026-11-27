@@ -482,15 +482,21 @@ table.t tr:last-child td { border-bottom: 0; }
 .cm-tiles img { position: absolute; display: block; max-width: none; }
 .club-map::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(70% 70% at 50% 50%, transparent 40%, rgba(10, 11, 9, .55)), linear-gradient(rgba(30, 107, 71, .14), rgba(30, 107, 71, .14)); }
 .cm-grid { position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: linear-gradient(rgba(200, 241, 105, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(200, 241, 105, .07) 1px, transparent 1px); background-size: 48px 48px; background-position: center; }
-.cm-pin { position: absolute; left: 50%; top: 50%; z-index: 2; width: 0; height: 0; }
-.cm-pin b { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f4ffd0, #c8f169 55%, #6faf3a); box-shadow: 0 0 0 3px var(--black), 0 0 18px rgba(200, 241, 105, .8); }
-.cm-pin i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 2px var(--volt); animation: ping 2.2s var(--ease) infinite; }
-.cm-pin::before, .cm-pin::after { content: ''; position: absolute; background: rgba(200, 241, 105, .55); }
-.cm-pin::before { left: -34px; width: 68px; top: 0; height: 1px; }
-.cm-pin::after { top: -34px; height: 68px; left: 0; width: 1px; }
-@keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(3.4); opacity: 0; } }
+.cm-pin { position: absolute; z-index: 2; width: 0; height: 0; pointer-events: none; }
+.cm-pin b { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f4ffd0, #c8f169 55%, #6faf3a); box-shadow: 0 0 0 2px var(--black), 0 0 10px rgba(200, 241, 105, .8); }
+.cm-pin i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--volt); animation: ping 2.2s var(--ease) infinite; }
+.cm-pin::before, .cm-pin::after { content: ''; position: absolute; background: rgba(200, 241, 105, .5); }
+.cm-pin::before { left: -16px; width: 32px; top: 0; height: 1px; }
+.cm-pin::after { top: -16px; height: 32px; left: 0; width: 1px; }
+@keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(2.8); opacity: 0; } }
+.club-map { cursor: grab; touch-action: none; user-select: none; }
+.club-map:active { cursor: grabbing; }
+.cm-tiles img { pointer-events: none; }
+.cm-zoom { position: absolute; top: 10px; right: 10px; z-index: 3; display: grid; gap: 1px; background: var(--hair); box-shadow: 0 0 0 1px var(--hair); }
+.cm-zoom button { width: 34px; height: 34px; border: 0; padding: 0; cursor: pointer; background: var(--black); color: var(--bone); font: 700 1.05rem/1 var(--mono); display: grid; place-items: center; transition: background .2s, color .2s; }
+.cm-zoom button:disabled { color: #4c4e47; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .cm-zoom button:not(:disabled):hover { background: var(--volt); color: var(--black); } }
 .cm-credit { position: absolute; right: 0; bottom: 0; z-index: 2; padding: 3px 7px; font: 500 .62rem var(--mono); color: #8f9188; background: rgba(10, 11, 9, .8); }
-@media (hover: hover) and (pointer: fine) { .club-map .cm-tiles { transition: transform .8s var(--ease); } .club-map:hover .cm-tiles { transform: scale(1.06); } }
 @media (max-width: 760px) { .find.has-map { grid-template-columns: 1fr; } .club-map { min-height: 220px; } }
 .btn.lang { min-width: 44px; letter-spacing: .08em; }
 .dp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }

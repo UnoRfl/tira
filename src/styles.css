@@ -473,7 +473,7 @@ table.t tr:last-child td { border-bottom: 0; }
 
 /* find us + language toggle */
 .find { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
-.find h2 { max-width: 22ch; }
+.find h2 { max-width: 22ch; line-height: 1.08; padding-top: .06em; }
 /* find us: address + buttons, then a toned map with a pin */
 .find.has-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(20px, 3vw, 36px); align-items: stretch; }
 .find-info { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }

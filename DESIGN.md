@@ -20,7 +20,7 @@ it should feel like a sports broadcast graphic, not a generic app.
 
 ## Type
 
-- **Big Shoulders Display** 800–900, UPPERCASE for headings, numbers, court names. Line-height ≈ .94, never tighter.
+- **Big Shoulders Display** 800–900, UPPERCASE for headings, numbers, court names. Line-height ≈ .94, never tighter; multi-line headings with accents (Ñ in Las Piñas) or long text get ~1.08 so marks don't touch the line above.
 - **Inter Tight** for UI and body. **JetBrains Mono** for codes, times, counts.
 - No other fonts, no serif or italic accent words.
 - Big headings use clip-mask fills built only from shades of their own colour: `.tx-speed` (dark), `.tx-grid`, `.tx-scan` (light), `.tx-lite` (sheets).

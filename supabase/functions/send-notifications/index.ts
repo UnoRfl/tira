@@ -50,53 +50,67 @@ function compose(n: Note) {
   const payBy = p.pay_by ? new Date(p.pay_by).toLocaleTimeString('en-PH', { timeZone: n.timezone, hour: 'numeric', minute: '2-digit' }) : '';
   const dpAfterCancel = p.dp_status === 'refund_due' ? ` We'll send back your ${dp} reservation fee.`
     : p.dp_status === 'forfeited' ? ` Your ${dp} payment is kept, since it was cancelled after the refund deadline.` : '';
-  const copy: Record<string, { tag: string; subject: string; title: string; line: string; pill: string }> = {
+  const copy: Record<string, { tag: string; subject: string; title: string; line: string; pill: 'go' | 'note' | 'off' }> = {
     booking_confirmed: { tag: 'Booked', subject: `Booked: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your court is booked',
       line: p.dp_status === 'verified'
         ? (balanceCents > 0 ? `Reservation fee of ${dp} received. Pay the other ${balance} at the club. Show this code at the desk.` : `Payment of ${dp} received, paid in full. Show this code at the desk.`) + ' Cancel at least 2 days before to get it back.'
-        : 'Show this code at the desk when you arrive. Pay at the club.', pill: '#c8f169' },
+        : 'Show this code at the desk when you arrive. Pay at the club.', pill: 'go' },
     reminder: { tag: 'Reminder', subject: `Today: ${p.court_name} at ${w.time}`, title: 'See you on court soon',
-      line: (p.dp_status === 'verified' && balanceCents <= 0 ? 'You’re paid in full.' : `Pay ${balance} at the desk.`) + ' Show this code when you arrive. Can’t make it? Cancel in My bookings so someone else can play.', pill: '#c8f169' },
+      line: (p.dp_status === 'verified' && balanceCents <= 0 ? 'You’re paid in full.' : `Pay ${balance} at the desk.`) + ' Show this code when you arrive. Can’t make it? Cancel in My bookings so someone else can play.', pill: 'go' },
     refund_deadline: { tag: 'Refund deadline', subject: `Last chance to cancel with a refund: ${w.day} ${w.time}`, title: 'Last chance for a refund',
-      line: `Can’t make it? Cancel in My bookings before ${refundBy} and we’ll send back your ${dp}. After that, it can’t be refunded.`, pill: '#fbe39a' },
-    cancelled: { tag: 'Cancelled', subject: `Cancelled: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your booking is cancelled', line: 'The court is free for someone else now.' + dpAfterCancel + ' Book again any time.', pill: '#ece6dc' },
-    cancelled_by_club: { tag: 'Cancelled by the club', subject: `The club cancelled your booking (${w.day})`, title: 'The club cancelled your booking', line: 'Sorry about this.' + dpAfterCancel + ' Book another time or ask at the desk.', pill: '#ffd7c9' },
+      line: `Can’t make it? Cancel in My bookings before ${refundBy} and we’ll send back your ${dp}. After that, it can’t be refunded.`, pill: 'note' },
+    cancelled: { tag: 'Cancelled', subject: `Cancelled: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your booking is cancelled', line: 'The court is free for someone else now.' + dpAfterCancel + ' Book again any time.', pill: 'off' },
+    cancelled_by_club: { tag: 'Cancelled by the club', subject: `The club cancelled your booking (${w.day})`, title: 'The club cancelled your booking', line: 'Sorry about this.' + dpAfterCancel + ' Book another time or ask at the desk.', pill: 'off' },
     dp_due: { tag: 'Reservation fee', subject: `Pay your ${dp} reservation fee: ${p.court_name}, ${w.day} ${w.time}`, title: 'Pay your reservation fee',
-      line: `Send ${dp} by GCash${p.gcash_number ? ` to ${p.gcash_number}${p.gcash_name ? ` (${p.gcash_name})` : ''}` : ''}${payBy ? ` before ${payBy}` : ''}, then type the reference number in My bookings. The desk confirms it.`, pill: '#fbe39a' },
+      line: `Send ${dp} by GCash${p.gcash_number ? ` to ${p.gcash_number}${p.gcash_name ? ` (${p.gcash_name})` : ''}` : ''}${payBy ? ` before ${payBy}` : ''}, then type the reference number in My bookings. The desk confirms it.`, pill: 'note' },
     dp_rejected: { tag: 'Fee not found', subject: `We couldn't find your reservation fee (${w.day})`, title: "We couldn't find your reservation fee",
-      line: 'The court has been freed. If you did pay, reply to this email with your receipt and the desk will sort it out.', pill: '#ffd7c9' },
+      line: 'The court has been freed. If you did pay, reply to this email with your receipt and the desk will sort it out.', pill: 'off' },
     no_show: { tag: 'Missed booking', subject: `Missed booking: ${p.court_name}, ${w.day}`, title: 'We missed you',
-      line: `This counts as a no-show${p.strikes ? ` (${p.strikes} of ${p.limit ?? 3})` : ''}.${p.dp_status === 'forfeited' ? ` Your ${dp} reservation fee is kept.` : ''} At ${p.limit ?? 3}, online booking pauses. If this is a mistake, reply to this email.`, pill: '#ffd7c9' },
+      line: `This counts as a no-show${p.strikes ? ` (${p.strikes} of ${p.limit ?? 3})` : ''}.${p.dp_status === 'forfeited' ? ` Your ${dp} reservation fee is kept.` : ''} At ${p.limit ?? 3}, online booking pauses. If this is a mistake, reply to this email.`, pill: 'off' },
     released_no_show: { tag: 'Released', subject: `Your later booking was released (${w.day} ${w.time})`, title: 'Your later booking was released',
-      line: 'You missed your earlier court today, so this one was freed for other players.', pill: '#ece6dc' },
-    moved_by_club: { tag: 'Moved', subject: `Your booking moved: ${p.court_name}, ${w.day} ${w.time}`, title: 'The club moved your booking', line: p.from?.start ? `It was ${when(n, p.from.start).day}, ${when(n, p.from.start).time}. Here is the new time.` : 'Here is the new time.', pill: '#c8f169' },
+      line: 'You missed your earlier court today, so this one was freed for other players.', pill: 'off' },
+    moved_by_club: { tag: 'Moved', subject: `Your booking moved: ${p.court_name}, ${w.day} ${w.time}`, title: 'The club moved your booking', line: p.from?.start ? `It was ${when(n, p.from.start).day}, ${when(n, p.from.start).time}. Here is the new time.` : 'Here is the new time.', pill: 'go' },
   };
   const c = copy[n.kind];
   if (!c) return null;
-  const hi = n.name ? `Hi ${esc(n.name.split(' ')[0])},` : 'Hi,';
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only"><title>${esc(c.subject)}</title></head>
-<body style="margin:0;padding:0;background:#f3eee6;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3eee6;"><tr><td align="center" style="padding:40px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px;">
-<tr><td style="padding:0 4px 20px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td style="vertical-align:middle;"><img src="${SITE}brand/logo-mark.png" width="36" height="36" alt="" style="display:block;border:0;border-radius:10px;"></td>
-<td style="vertical-align:middle;padding-left:10px;"><div style="font-family:'Arial Narrow','Roboto Condensed','Helvetica Neue',Arial,sans-serif;font-stretch:condensed;font-size:27px;line-height:1;font-weight:900;letter-spacing:1px;color:#23212b;">TIRA<span style="display:inline-block;width:8px;height:8px;border-radius:8px;background:#c8f169;vertical-align:top;margin:-2px 0 0 3px;"></span></div>
-<div style="font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:8px;line-height:1;font-weight:800;letter-spacing:2.6px;color:#9893a2;margin-top:4px;">PICKLEBALL</div></td></tr></table></td></tr>
-<tr><td style="background:#fbf8f3;border-radius:24px;padding:36px 32px 32px;box-shadow:0 18px 36px -16px rgba(84,62,32,0.28);font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#23212b;">
-<p style="margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:#605b6b;">${esc(c.tag)}</p>
-<h1 style="margin:0 0 8px;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-0.5px;">${esc(c.title)}</h1>
-<p style="margin:0 0 22px;font-size:15px;line-height:1.55;color:#605b6b;">${hi}</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${c.pill};border-radius:18px;padding:20px 22px;">
-<div style="font-size:20px;font-weight:800;line-height:1.3;">${esc(w.day)}</div>
-<div style="font-size:16px;font-weight:700;line-height:1.5;">${esc(w.time)}${w.end ? ' – ' + esc(w.end) : ''} · ${esc(p.court_name)}</div>
-<div style="font-size:13px;font-weight:800;letter-spacing:3px;margin-top:10px;">${esc(p.ref_code)}${price ? `<span style="letter-spacing:0;font-weight:600;"> · ${price}</span>` : ''}</div>
+  const range = `${w.time}${w.end ? ' – ' + w.end : ''}`;
+  // Ticket tone: volt for good news, bone for "action needed", charcoal for cancelled / missed.
+  const tone = ({
+    go: { bg: '#c8f169', img: 'linear-gradient(150deg,#e4ff9a 0%,#c8f169 45%,#5be38a 100%)', ink: '#0a0b09', sub: '#2a3a10', rule: 'rgba(10,11,9,0.35)' },
+    note: { bg: '#f4f1e8', img: 'linear-gradient(150deg,#ffffff 0%,#e9e5d8 100%)', ink: '#0a0b09', sub: '#4c4e47', rule: 'rgba(10,11,9,0.3)' },
+    off: { bg: '#1b1d19', img: 'none', ink: '#f4f1e8', sub: '#a7a99f', rule: '#33362f' },
+  } as const)[c.pill];
+  const D = `'Big Shoulders Display','Arial Narrow','Roboto Condensed',Impact,sans-serif`;
+  const B = `'Inter Tight','Segoe UI',Helvetica,Arial,sans-serif`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Inter+Tight:wght@500;700&display=swap" rel="stylesheet"><title>${esc(c.subject)}</title></head>
+<body style="margin:0;padding:0;background:#eeeadf;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(c.title)} · ${esc(w.day)}, ${esc(range)} · ${esc(p.court_name)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eeeadf;"><tr><td align="center" style="padding:36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+<tr><td style="padding:0 2px 16px;font-family:${D};font-size:30px;line-height:1;font-weight:900;letter-spacing:0.5px;color:#0a0b09;">TIRA<span style="display:inline-block;width:9px;height:9px;border-radius:9px;background:#c8f169;vertical-align:top;margin:-3px 0 0 3px;"></span></td></tr>
+<tr><td bgcolor="#0a0b09" style="background:#0a0b09;padding:32px 28px 30px;font-family:${B};color:#f4f1e8;">
+<h1 style="margin:0 0 24px;font-family:${D};font-size:44px;line-height:0.95;font-weight:900;text-transform:uppercase;letter-spacing:0.3px;color:#f4f1e8;">${esc(c.title)}</h1>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${tone.bg}" style="background-color:${tone.bg};background-image:${tone.img};padding:20px 22px 18px;color:${tone.ink};">
+<div style="font-family:${D};font-size:54px;line-height:0.9;font-weight:900;letter-spacing:3px;color:${tone.ink};">${esc(p.ref_code)}</div>
+<div style="border-top:1.5px dashed ${tone.rule};margin:16px 0 12px;font-size:0;line-height:0;">&nbsp;</div>
+<div style="font-family:${D};font-size:24px;line-height:1.1;font-weight:800;text-transform:uppercase;color:${tone.ink};white-space:nowrap;">${esc(range)}</div>
+<div style="font-size:14px;line-height:1.5;font-weight:500;color:${tone.sub};margin-top:4px;">${esc(p.court_name)} · ${esc(w.day)}${price ? ' · ' + price : ''}</div>
 </td></tr></table>
-<p style="margin:22px 0 0;font-size:15px;line-height:1.55;color:#605b6b;">${esc(c.line)}</p>
-<p style="margin:22px 0 0;"><a href="${SITE}#/me" style="display:inline-block;background:#23212b;color:#fbf8f3;text-decoration:none;font-weight:800;font-size:14px;padding:12px 20px;border-radius:14px;">My bookings</a></p>
+<p style="margin:22px 0 0;font-size:15px;line-height:1.55;color:#c9cac2;">${esc(c.line)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;"><tr><td bgcolor="#c8f169" style="background:#c8f169;">
+<a href="${SITE}#/me" style="display:inline-block;padding:15px 22px;font-family:${B};font-size:13px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#0a0b09;text-decoration:none;">My bookings &rarr;</a></td></tr></table>
 </td></tr>
-<tr><td align="center" style="padding:22px 8px 0;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#9893a2;">Tira · 2 pickleball courts · KM 19, 316 Real St., Talon Uno, Las Piñas City</td></tr>
+<tr><td style="padding:18px 2px 0;font-family:${B};font-size:12px;line-height:1.5;color:#5e6058;">KM 19, 316 Real St., Talon Uno, Las Piñas City · Reply to reach the desk</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = `${c.title}\n\n${w.day}, ${w.time}${w.end ? '–' + w.end : ''} · ${p.court_name}\nCode: ${p.ref_code}${price ? ' · ' + price : ''}\n\n${c.line}\n\nMy bookings: ${SITE}#/me`;
+  const text = `${c.title}
+
+${w.day}, ${range} · ${p.court_name}
+Code: ${p.ref_code}${price ? ' · ' + price : ''}
+
+${c.line}
+
+My bookings: ${SITE}#/me`;
   return { subject: c.subject, html, text };
 }
 

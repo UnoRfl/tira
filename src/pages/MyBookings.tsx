@@ -5,11 +5,11 @@ import { ahead } from '../components/BookingSheet';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { SignIn } from '../components/SignIn';
 import { useApp } from '../ctx';
-import { STATUS_LABEL, errText, fmtTime, peso, useLoad, type Booking } from '../lib';
+import { REASONS, STATUS_LABEL, errText, fmtTime, peso, useLoad, type Booking } from '../lib';
 import { LOCALE, t } from '../i18n';
 
 export function MyBookings() {
-  const { me, club, toast } = useApp();
+  const { me, club, toast, ask, refreshMe } = useApp();
   const { data, error, loading, reload } = useLoad(
     () => (me?.profile ? api.rpc<Booking[]>('my_bookings') : Promise.resolve([] as Booking[])),
     [me?.user_id, me?.profile],
@@ -36,9 +36,14 @@ export function MyBookings() {
 
   async function cancel(b: Booking) {
     const keep = b.dp_status === 'verified' && now > new Date(b.start).getTime() - (club.dp?.refund_min ?? 1440) * 60e3;
-    if (!confirm(t('Cancel {court} at {time}?', { court: b.court_name, time: fmtTime(b.start) }) + (keep ? ' ' + t('Your {fee} won’t be refunded (less than {t} before).', { fee: peso(b.dp_cents ?? 0), t: ahead(club.dp?.refund_min ?? 1440) }) : ''))) return;
+    const reason = await ask({
+      title: t('Cancel booking?'),
+      body: t('Cancel {court} at {time}?', { court: b.court_name, time: fmtTime(b.start) }) + (keep ? ' ' + t('Your {fee} won’t be refunded (less than {t} before).', { fee: peso(b.dp_cents ?? 0), t: ahead(club.dp?.refund_min ?? 1440) }) : ''),
+      reasons: REASONS.player.map((x) => t(x)), ok: t('Cancel booking'),
+    });
+    if (reason === null) return;
     setBusyId(b.id);
-    try { await api.rpc('cancel_booking', { p_booking: b.id }); toast(t('Booking cancelled')); reload(true); }
+    try { await api.rpc('cancel_booking', { p_booking: b.id, p_reason: reason }); toast(t('Booking cancelled')); reload(true); }
     catch (e) { toast(errText(e), 'err'); }
     finally { setBusyId(null); }
   }
@@ -56,6 +61,7 @@ export function MyBookings() {
     finally { setBusyId(null); reload(true); }
   }
   async function letGo(b: Booking) {
+    if (await ask({ title: t('Let this slot go?'), body: `${b.court_name} · ${fmtTime(b.start)}`, ok: t('Let go') }) === null) return;
     setBusyId(b.id);
     try { await api.rpc('cancel_booking', { p_booking: b.id }); toast(t('Hold released')); }
     catch (e) { toast(errText(e), 'err'); }
@@ -73,6 +79,7 @@ export function MyBookings() {
           <div className="row" style={{ gap: 12 }}><span className="title">{b.court_name}</span><span className={`status ${dim && b.status === 'held' ? 'expired' : b.status}`}>{dim && b.status === 'held' ? STATUS_LABEL.expired : STATUS_LABEL[b.status] ?? b.status}</span></div>
           <div className="small muted">{fmtTime(b.start)} – {fmtTime(b.end)} · {peso(b.price_cents)}</div>
           {dpText && <div className="tiny muted">{dpText}</div>}
+          {b.status === 'cancelled' && b.cancel_reason && <div className="tiny muted">“{b.cancel_reason}”</div>}
           <div className="ref">{b.ref_code}</div>
         </div>
         <div className="row actions">
@@ -103,6 +110,11 @@ export function MyBookings() {
         </div>
         <a className="btn accent" href="#/">{t('Book a court')}</a>
       </div>
+      <label className="check promo-row">
+        <input type="checkbox" checked={!!me.contact?.promo_opt_in}
+          onChange={async (e) => { try { await api.rpc('set_promo', { p_opt_in: e.target.checked }); await refreshMe(); toast(e.target.checked ? t('Promos on') : t('Promos off')); } catch (er) { toast(errText(er), 'err'); } }} />
+        <span>{t('Email me promos and open-play news')}</span>
+      </label>
       {error ? <ErrorBox text={errText(error)} onRetry={() => reload()} />
         : loading && !data ? <Loading />
         : (

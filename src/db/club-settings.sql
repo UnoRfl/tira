@@ -14,3 +14,7 @@ update public.clubs set config = config || '{
 where id = '00000000-0000-4000-8000-000000000001' and coalesce(config->>'start_granularity_min', '') <> '60';
 update public.opening_hours set opens = '10:00', closes = '21:00'
 where club_id = '00000000-0000-4000-8000-000000000001' and opens <> '10:00';
+
+-- 2026-11-28 later: reservation fee is 50% (₱250 per hour), and bookings open 10 days out (today + 9).
+update public.clubs set config = config || '{"dp_per_hour_cents": 25000, "public_window_days": 9, "member_window_days": 9}'::jsonb
+where id = '00000000-0000-4000-8000-000000000001';

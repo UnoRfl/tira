@@ -37,6 +37,11 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
   const price = (club.price_per_hour_cents * minutes) / 60;
   const prime = isPrimePick(av, club, pick, minutes);
   const signedIn = !!me?.profile;
+  // already yours at an overlapping time on another court (groups do take both: warn, then let them)
+  const p0 = new Date(pick.start).getTime(), p1 = p0 + minutes * 60e3;
+  const overlap = av.courts.flatMap((ct) => ct.occupied.filter((o) => o.mine && o.booking_id !== booking?.id
+    && new Date(o.start).getTime() < p1 && new Date(o.end).getTime() > p0).map((o) => ({ court: ct.name, ...o })))[0];
+  const [both, setBoth] = useState(false);
   const left = booking?.hold_expires_at ? Math.max(0, Math.floor((new Date(booking.hold_expires_at).getTime() - now) / 1000)) : null;
 
   useEffect(() => {
@@ -161,7 +166,7 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
             </div>
             <div className="row">
               <a className="btn grow" href="#/me" onClick={onClose}>{t('My bookings')}</a>
-              <button className="btn primary grow" onClick={onClose}>{t('Done')}</button>
+              <button className="btn primary grow" onClick={() => { onClose(); document.getElementById('book')?.scrollIntoView({ behavior: 'smooth' }); }}>{t('Book another')}</button>
             </div>
           </>
         ) : (
@@ -182,8 +187,14 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
               ))}
             </div>
             {prime && !signedIn && <div className="note info"><span>{t('Peak time. Verify your email first.')}</span></div>}
+            {overlap && (
+              <div className="note warn stack" style={{ gap: 10 }}>
+                <span>{t('You already have {court} at {time}.', { court: overlap.court, time: fmtTime(overlap.start, club.timezone) })}</span>
+                <label className="check"><input type="checkbox" checked={both} onChange={(e) => setBoth(e.target.checked)} /><span>{t('Yes, I want both courts')}</span></label>
+              </div>
+            )}
             {err && <div className="note err">{err}</div>}
-            <button className="btn primary lg block" onClick={start} disabled={busy || !fits.length}>
+            <button className="btn primary lg block" onClick={start} disabled={busy || !fits.length || (!!overlap && !both)}>
               {busy ? <Spinner /> : signedIn ? `${t('Hold')} · ${peso(price)}` : t('Continue')}
             </button>
           </>

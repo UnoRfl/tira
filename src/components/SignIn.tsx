@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
-import { ConsentCheck, ProfileFields, ensureProfile, phoneOk, useApp } from '../ctx';
+import { ConsentCheck, ProfileFields, PromoCheck, ensureProfile, phoneOk, useApp } from '../ctx';
 import { t } from '../i18n';
 import { errText, type Me } from '../lib';
 import { Spinner } from './Sheet';
@@ -13,6 +13,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
+  const [promo, setPromo] = useState(false);
   const [code, setCode] = useState('');
   const [demoCode, setDemoCode] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   async function send() {
     setBusy(true); setErr('');
     try {
-      try { localStorage.setItem('pending_profile', JSON.stringify({ email: email.trim().toLowerCase(), name, phone, consent })); } catch { /* private mode */ }
+      try { localStorage.setItem('pending_profile', JSON.stringify({ email: email.trim().toLowerCase(), name, phone, consent, promo })); } catch { /* private mode */ }
       const r = await api.sendCode(email.trim());
       setDemoCode(r.demoCode);
       setStep('code');
@@ -40,6 +41,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
       await api.verifyCode(email.trim(), c);
       let me = await api.rpc<Me>('me');
       if (!me.profile || me.contact?.needs_consent || me.contact?.needs_details) me = await ensureProfile(club.id, name, consent, phone);
+      if (promo && !me.contact?.promo_opt_in) me = await api.rpc<Me>('set_promo', { p_opt_in: true }).catch(() => me);
       await refreshMe();
       onDone(me);
     } catch (e) { setErr(errText(e)); setCode(''); setBusy(false); }
@@ -91,6 +93,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
           onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" />
       </label>
       <ConsentCheck checked={consent} onChange={setConsent} />
+      <PromoCheck checked={promo} onChange={setPromo} />
       {err && <div className="note err">{err}</div>}
       <button className="btn primary lg block" disabled={busy || !ready}>
         {busy ? <Spinner /> : t('Email me a code')}

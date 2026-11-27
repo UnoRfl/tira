@@ -24,14 +24,14 @@ export type Availability = {
 export type Booking = {
   id: string; ref_code: string; status: string; court_id: string; court_name: string;
   start: string; end: string; price_cents: number; currency: string; paid_status: string;
-  source: string; hold_expires_at: string | null;
+  source: string; hold_expires_at: string | null; cancel_reason?: string | null;
   dp_cents?: number; dp_status?: DpStatus; dp_ref?: string | null; dp_at?: string | null; released_later?: number;
   pay_to?: { name: string; number: string; qr: string } | null;
   contact_id?: string; name?: string; email?: string; phone?: string; is_member?: boolean; strikes?: number;
 };
 export type Me = {
   user_id: string | null; profile: boolean; role?: 'player' | 'staff' | 'owner';
-  contact?: { id: string; name: string; email: string; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; needs_consent: boolean; needs_details?: boolean };
+  contact?: { id: string; name: string; email: string; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; needs_consent: boolean; needs_details?: boolean; promo_opt_in?: boolean };
 };
 
 export const TZ = 'Asia/Manila';
@@ -89,6 +89,8 @@ const ERR: Record<string, string> = {
   dp_ref_used: 'That reference was already used.',
   not_awaiting_dp: 'This booking isn’t waiting for a reservation fee.',
   nothing_to_refund: 'Already settled.',
+  promo_empty: 'Add a subject and a message.',
+  promo_too_soon: 'A promo just went out. Wait 10 minutes.',
 };
 export const errText = (e: any) => (ERR[e?.code] ? t(ERR[e.code]) : t(navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.'));
 
@@ -170,3 +172,11 @@ export function downloadCSV(name: string, rows: Record<string, unknown>[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Quick-pick cancellation reasons (English keys, shown through t()). The field stays free text. */
+export const REASONS = {
+  player: ['Change of plans', 'Not enough players', 'Bad weather', 'Feeling unwell', 'Booked the wrong time', 'Found another slot'],
+  club: ['Invalid reference number', 'Closed for maintenance', 'Bad weather', 'Private event', 'Customer asked to cancel', 'Double booking', 'No payment received'],
+  fee: ['Invalid reference number', 'Amount does not match', 'No payment received', 'Reference already used'],
+  void: ['Entered by mistake', 'Wrong court', 'Left early'],
+};

@@ -1,17 +1,18 @@
 import { useCallback, useState } from 'react';
 import { glowMove } from '../components/Rally';
+import { Minimap } from '../components/Minimap';
 import { api } from '../api';
 import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
 import { t } from '../i18n';
 import {
-  STATUS_LABEL, downloadCSV, type Club, errText, fmtDay, fmtTime, localDate, manilaISO, peso, useLoad, usePoll, uuid, type Booking,
+  REASONS, STATUS_LABEL, downloadCSV, type Club, errText, fmtDay, fmtTime, localDate, manilaISO, peso, useLoad, usePoll, uuid, type Booking,
 } from '../lib';
 
 type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[]; dp_queue?: Booking[]; refunds?: Booking[] };
-type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'report';
-const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', report: 'Report' };
+type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'history' | 'report';
+const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', history: 'History', report: 'Report' };
 const toCollect = (b: Booking) => b.price_cents - (b.dp_status === 'verified' ? b.dp_cents ?? 0 : 0);
 
 export function Desk() {
@@ -33,7 +34,8 @@ export function Desk() {
   return (
     <section className="wrap section stack page-dark glow-host" style={{ gap: 22 }} onMouseMove={glowMove}>
       <span className="glow" aria-hidden />
-      <div className="stack" style={{ gap: 18 }}>
+      <Minimap />
+      <div className="stack" style={{ gap: 18 }} data-mm={t('Front desk')}>
         <h2 className="tx-speed" style={{ fontSize: 'clamp(3.2rem, 8vw, 6rem)' }}>{t('Front desk')}</h2>
         <div className="tabs" role="tablist">
           {(Object.keys(TABS) as Tab[]).filter((k) => k !== 'dp' || showDp).map((k) => (
@@ -49,13 +51,14 @@ export function Desk() {
       {tab === 'review' && <Review day={day} />}
       {tab === 'members' && <Members />}
       {tab === 'block' && <Block onDone={() => day.reload(true)} />}
+      {tab === 'history' && <History />}
       {tab === 'report' && <Report />}
     </section>
   );
 }
 
 function Board({ date, setDate, day }: { date: string; setDate: (d: string) => void; day: ReturnType<typeof useLoad<Day>> }) {
-  const { club, toast } = useApp();
+  const { club, toast, ask } = useApp();
   const [ref, setRef] = useState('');
   const [found, setFound] = useState<Booking | null>(null);
   const [walkIn, setWalkIn] = useState(false);
@@ -99,13 +102,14 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
       <div className="row" style={{ gap: 6 }}>
         {b.status === 'awaiting_dp' && <>
           <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, t('Fee confirmed · booked'))}>{t('Fee paid')}</button>
-          <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(t('No fee from {name}? This frees the court.', { name: b.name || t('Guest') })) && act(b, 'reject_dp', { p_booking: b.id }, t('Fee rejected · court freed'))}>{t('No fee')}</button>
+          <button className="btn sm danger" disabled={busy === b.id}
+            onClick={async () => { const r = await ask({ title: t('Reject the fee?'), body: t('No fee from {name}? This frees the court.', { name: b.name || t('Guest') }), reasons: REASONS.fee.map((x) => t(x)), ok: t('Reject') });
+              if (r !== null) act(b, 'reject_dp', { p_booking: b.id, p_reason: r }, t('Fee rejected · court freed')); }}>{t('No fee')}</button>
         </>}
         {b.status === 'needs_review' && <>
           <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, t('Checked in'))}>{t('Arrived')}</button>
           <button className="btn sm danger" disabled={busy === b.id}
-            onClick={() => confirm(t("{name} didn't come? Frees the court and their later bookings today.", { name: b.name || t('Guest') })) && noShow(b)}>{t('No-show')}</button>
+            onClick={async () => { if (await ask({ title: t('Mark as no-show?'), body: t("{name} didn't come? Frees the court and their later bookings today.", { name: b.name || t('Guest') }), ok: t('No-show') }) !== null) noShow(b); }}>{t('No-show')}</button>
         </>}
         {b.status === 'confirmed' && <>
           <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, t('Checked in and paid'))}>{t('Check in + paid')}</button>
@@ -118,12 +122,14 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
           <button className="btn sm" disabled={busy === b.id} onClick={() => setMoving(b)}>{t('Move')}</button>
         )}
         {b.status === 'confirmed' && e > now && (
-          <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(t(b.source === 'online' ? "Cancel {name}'s booking? They'll be notified." : "Cancel {name}'s booking?", { name: b.name || t('Guest') })) && act(b, 'cancel_booking', { p_booking: b.id }, t('Cancelled'))}>{t('Cancel')}</button>
+          <button className="btn sm danger" disabled={busy === b.id}
+            onClick={async () => { const r = await ask({ title: t('Cancel booking?'), body: t(b.source === 'online' ? "Cancel {name}'s booking? They'll be notified." : "Cancel {name}'s booking?", { name: b.name || t('Guest') }), reasons: REASONS.club.map((x) => t(x)), ok: t('Cancel booking') });
+              if (r !== null) act(b, 'cancel_booking', { p_booking: b.id, p_reason: r }, t('Cancelled')); }}>{t('Cancel')}</button>
         )}
         {b.status === 'checked_in' && e > now && (
-          <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
-            onClick={() => confirm(t("Void {name}'s booking and free the court?", { name: b.name || t('Guest') })) && act(b, 'cancel_booking', { p_booking: b.id }, t('Booking voided'))}>{t('Void')}</button>
+          <button className="btn sm danger" disabled={busy === b.id}
+            onClick={async () => { const r = await ask({ title: t('Void booking?'), body: t("Void {name}'s booking and free the court?", { name: b.name || t('Guest') }), reasons: REASONS.void.map((x) => t(x)), ok: t('Void') });
+              if (r !== null) act(b, 'cancel_booking', { p_booking: b.id, p_reason: r }, t('Booking voided')); }}>{t('Void')}</button>
         )}
       </div>
     );
@@ -132,7 +138,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
   const Row = ({ b }: { b: Booking }) => {
     const s = new Date(b.start).getTime(), e = new Date(b.end).getTime();
     return (
-      <div className={`slotrow ${s <= now && now < e ? 'live' : ''}`}>
+      <div className={`slotrow ${s <= now && now < e ? 'live' : ''}`} data-mm-tick>
         <div className="t">{fmtTime(b.start).replace(' ', ' ')}<small>{t('{n} min', { n: (e - s) / 60e3 })}</small></div>
         <div className="stack" style={{ gap: 8 }}>
           <div className="spread" style={{ gap: 8 }}>
@@ -149,7 +155,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
 
   return (
     <>
-      <div className="kpis">
+      <div className="kpis" data-mm={t('Stats')}>
         <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{list.length}</b><span>{t('bookings')}</span></div>
         <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round((occ / openMin) * 100)}%</b><span>{t('courts used')}</span></div>
         <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{unpaid}</b><span>{t('to collect')}</span></div>
@@ -193,13 +199,13 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
               const blocks = (day.data?.blackouts ?? []).filter((x) => x.court_id === c.id).map((x) => ({ t: x.start, x }));
               const items = [...rows, ...blocks].sort((a, b) => a.t.localeCompare(b.t));
               return (
-                <div key={c.id} className="lane">
+                <div key={c.id} className="lane" data-mm={c.name}>
                   <div className={`court-head c${i % 2}`}><i />{c.name}<small>{t('{n} booked', { n: rows.length })}</small></div>
                   {items.length ? items.map((it) => 'b' in it ? <Row key={it.b.id} b={it.b} /> : (
                     <div key={it.x.id + it.x.start} className="slotrow block">
                       <div className="t">{fmtTime(it.x.start)}<small>{t('to {time}', { time: fmtTime(it.x.end) })}</small></div>
                       <div className="spread"><span className="who">{it.x.reason}</span>
-                        <button className="btn sm" onClick={async () => { try { await api.rpc('remove_blackout', { p_blackout: it.x.id }); toast(t('Court reopened')); day.reload(true); } catch (er) { toast(errText(er), 'err'); } }}>{t('Reopen')}</button>
+                        <button className="btn sm" onClick={async () => { if (await ask({ title: t('Reopen this court?'), body: `${it.x.reason || t('Blocked')} · ${fmtTime(it.x.start)} – ${fmtTime(it.x.end)}`, ok: t('Reopen'), danger: false }) === null) return; try { await api.rpc('remove_blackout', { p_blackout: it.x.id }); toast(t('Court reopened')); day.reload(true); } catch (er) { toast(errText(er), 'err'); } }}>{t('Reopen')}</button>
                       </div>
                     </div>
                   )) : <div className="inset center small muted" style={{ padding: 28 }}>{t('No bookings')}</div>}
@@ -209,7 +215,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
           </div>
         )}
 
-      {walkIn && <WalkIn date={date} onClose={() => setWalkIn(false)} onDone={() => { setWalkIn(false); day.reload(true); }} />}
+      {walkIn && <WalkIn date={date} list={list} onClose={() => setWalkIn(false)} onDone={() => { setWalkIn(false); day.reload(true); }} />}
       {moving && <Move b={moving} onClose={() => setMoving(null)} onDone={(r) => { setMoving(null); day.reload(true); if (found?.id === r.id) setFound(r); }} />}
     </>
   );
@@ -246,7 +252,7 @@ const startTimes = (club: Club, date: string, len: number, today: string, nowHm:
   return out;
 };
 
-function WalkIn({ date, onClose, onDone }: { date: string; onClose: () => void; onDone: () => void }) {
+function WalkIn({ date, list, onClose, onDone }: { date: string; list: Booking[]; onClose: () => void; onDone: () => void }) {
   const { club, toast } = useApp();
   const nowHm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: club.timezone }).format(new Date());
   const lens = [...club.slot_minutes].sort((a, b) => a - b);
@@ -266,6 +272,12 @@ function WalkIn({ date, onClose, onDone }: { date: string; onClose: () => void; 
   const [rid] = useState(uuid);
   // starting within 15 min → checked in on the spot; later → a normal booking to check in on arrival
   const startsNow = !!start && new Date(manilaISO(date, start)).getTime() <= Date.now() + 15 * 60e3;
+  // same person already on a court at an overlapping time (groups do book both courts, so warn only)
+  const s0 = start ? new Date(manilaISO(date, start)).getTime() : 0, s1 = s0 + minutes * 60e3;
+  const digits = (p?: string | null) => (p ?? '').replace(/\D/g, '').slice(-10);
+  const clash = !!start && list.find((b) => ['confirmed', 'checked_in', 'awaiting_dp', 'held'].includes(b.status)
+    && new Date(b.start).getTime() < s1 && new Date(b.end).getTime() > s0
+    && ((name.trim().length > 2 && (b.name ?? '').trim().toLowerCase() === name.trim().toLowerCase()) || (digits(phone).length === 10 && digits(b.phone) === digits(phone))));
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
@@ -291,6 +303,7 @@ function WalkIn({ date, onClose, onDone }: { date: string; onClose: () => void; 
         </div>
         <label className="field"><span>{t('Name')}</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <label className="field"><span>{t('Phone')}</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+        {clash && <div className="note warn"><span>{t('{name} already has {court} at {time}.', { name: clash.name || t('Guest'), court: clash.court_name, time: fmtTime(clash.start) })}</span></div>}
         {err && <div className="note err">{err}</div>}
         <button className="btn primary lg block" disabled={busy || !name.trim() || !start}>{busy ? <Spinner /> : t(startsNow ? 'Book and check in · {price}' : 'Book · {price}', { price: peso((club.price_per_hour_cents * minutes) / 60) })}</button>
       </form>
@@ -345,7 +358,7 @@ function Move({ b, onClose, onDone }: { b: Booking; onClose: () => void; onDone:
 }
 
 function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
-  const { toast } = useApp();
+  const { toast, ask } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
   const queue = day.data?.dp_queue ?? [];
   const refunds = day.data?.refunds ?? [];
@@ -376,8 +389,8 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
                 <div className="row actions">
                   <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, t('Fee confirmed · booked'))}>{t('Paid')}</button>
                   <button className="btn sm danger" disabled={busy === b.id}
-                    onClick={() => confirm(t(b.dp_status === 'submitted' ? 'No payment with ref {ref}? This frees the court and counts as a strike.' : 'No payment with ref {ref}? This frees the court.', { ref: b.dp_ref ?? '—' }))
-                      && act(b, 'reject_dp', { p_booking: b.id }, t('Rejected · court freed'))}>{t('Not found')}</button>
+                    onClick={async () => { const r = await ask({ title: t('Reject the fee?'), body: t(b.dp_status === 'submitted' ? 'No payment with ref {ref}? This frees the court and counts as a strike.' : 'No payment with ref {ref}? This frees the court.', { ref: b.dp_ref ?? '—' }), reasons: REASONS.fee.map((x) => t(x)), ok: t('Reject') });
+                      if (r !== null) act(b, 'reject_dp', { p_booking: b.id, p_reason: r }, t('Rejected · court freed')); }}>{t('Not found')}</button>
                 </div>
               </div>
             ))}
@@ -399,7 +412,7 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
                 </div>
                 <div className="row actions">
                   <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'refunded' }, t('Marked refunded'))}>{t('Refunded')}</button>
-                  <button className="btn sm ghost" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'forfeited' }, t('Fee kept'))}>{t('Keep')}</button>
+                  <button className="btn sm ghost" disabled={busy === b.id} onClick={async () => { if (await ask({ title: t('Keep the fee?'), body: t('{name} gets no refund.', { name: b.name || t('Guest') }), ok: t('Keep') }) !== null) act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'forfeited' }, t('Fee kept')); }}>{t('Keep')}</button>
                 </div>
               </div>
             ))}
@@ -411,9 +424,10 @@ function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
 }
 
 function Review({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
-  const { toast } = useApp();
+  const { toast, ask } = useApp();
   const list = day.data?.needs_review ?? [];
   async function decide(b: Booking, noShow: boolean) {
+    if (noShow && await ask({ title: t('Mark as no-show?'), body: t('{name} gets a strike.', { name: b.name || t('Guest') }), ok: t('No-show') }) === null) return;
     try {
       const r = await api.rpc<Booking>('review_booking', { p_booking: b.id, p_no_show: noShow });
       toast(!noShow ? t('Marked as played') : r.released_later ? t(r.released_later > 1 ? 'No-show · {n} later bookings freed' : 'No-show · {n} later booking freed', { n: r.released_later }) : t('No-show recorded'));
@@ -443,12 +457,13 @@ const initials = (n?: string) => (n || '?').split(/\s+/).map((p) => p[0]).slice(
 type Contact = { id: string; name: string; email: string | null; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; verified: boolean };
 
 function Members() {
-  const { club, toast } = useApp();
+  const { club, toast, ask } = useApp();
   const [q, setQ] = useState('');
   const res = useLoad(() => api.rpc<Contact[]>('search_contacts', { p_club: club.id, p_q: q }), [q]);
   const [edit, setEdit] = useState<Contact | null>(null);
   const [until, setUntil] = useState('');
   const [csv, setCsv] = useState(false);
+  const [promo, setPromo] = useState(false);
 
   async function save(c: Contact, d: string | null) {
     try { await api.rpc('set_member', { p_contact: c.id, p_until: d, p_ref: null }); toast(d ? t('Membership saved') : t('Membership removed')); setEdit(null); res.reload(true); }
@@ -460,6 +475,7 @@ function Members() {
       <div className="row">
         <input className="input grow" placeholder={t('Search name, email or phone')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search people')} />
         <button className="btn" onClick={() => setCsv(true)}>{t('Import CSV')}</button>
+        <button className="btn" onClick={() => setPromo(true)}>{t('Promo email')}</button>
       </div>
       {res.error ? <ErrorBox text={errText(res.error)} /> : res.loading && !res.data ? <Loading /> : !res.data?.length ? <div className="card"><Empty title={t('No one found')} /></div> : (
         <div className="list">
@@ -478,7 +494,7 @@ function Members() {
                   <>
                     <input type="date" className="input" style={{ height: 40, width: 160 }} value={until} onChange={(e) => setUntil(e.target.value)} aria-label={t('Member until')} />
                     <button className="btn sm primary" disabled={!until} onClick={() => save(c, until)}>{t('Save')}</button>
-                    {c.is_member && <button className="btn sm danger" onClick={() => save(c, null)}>{t('Remove')}</button>}
+                    {c.is_member && <button className="btn sm danger" onClick={async () => { if (await ask({ title: t('Remove membership?'), body: c.name, ok: t('Remove') }) !== null) save(c, null); }}>{t('Remove')}</button>}
                   </>
                 ) : (
                   <button className="btn sm" onClick={() => { setEdit(c); setUntil(c.member_until ?? shift(localDate(0), 365)); }}>{c.is_member ? t('Edit') : t('Make member')}</button>
@@ -489,6 +505,7 @@ function Members() {
         </div>
       )}
       {csv && <ImportCsv onClose={() => setCsv(false)} onDone={() => { setCsv(false); res.reload(true); }} />}
+      {promo && <Promo onClose={() => setPromo(false)} />}
     </div>
   );
 }
@@ -523,7 +540,7 @@ function parseCsv(t: string): Record<string, string>[] {
 }
 
 function Block({ onDone }: { onDone: () => void }) {
-  const { club, toast } = useApp();
+  const { club, toast, ask } = useApp();
   const [courts, setCourts] = useState<string[]>(club.courts.map((c) => c.id));
   const [date, setDate] = useState(localDate(1));
   const [from, setFrom] = useState(() => steps(club, localDate(1))[0] ?? '10:00');
@@ -544,6 +561,8 @@ function Block({ onDone }: { onDone: () => void }) {
     finally { setBusy(false); }
   }
   async function apply() {
+    const cancels = Object.values(res).filter((r) => r.action === 'cancel').length;
+    if (await ask({ title: t('Block these courts?'), body: cancels ? t(cancels > 1 ? '{n} bookings get cancelled and emailed.' : '{n} booking gets cancelled and emailed.', { n: cancels }) : `${fmtDay(date + 'T12:00:00+08:00')} · ${hmLabel(from)} – ${hmLabel(to)}`, ok: t('Block courts'), danger: !!cancels }) === null) return;
     setBusy(true);
     const resolutions = Object.entries(res).map(([id, r]) => r.action === 'cancel' ? { booking_id: id, action: 'cancel' }
       : { booking_id: id, action: 'move', court_id: r.court_id, start: manilaISO(date, r.start) });
@@ -559,7 +578,7 @@ function Block({ onDone }: { onDone: () => void }) {
   const reset = () => setPlan(null);
 
   return (
-    <div className="card stack" style={{ maxWidth: 660, gap: 18 }}>
+    <div className="card stack block-card" style={{ gap: 18 }} data-mm={t('Block courts')}>
       <div className="options" role="group" aria-label={t('Courts')}>
         {club.courts.map((c) => (
           <button key={c.id} className="option" aria-checked={courts.includes(c.id)} role="checkbox"
@@ -643,7 +662,7 @@ function Report() {
             <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{n ? Math.round((sum('online') / n) * 100) : 0}%</b><span>{t('booked online')}</span></div>
             <div className="kpi" style={{ ['--k' as any]: 'var(--rose-deep)' }}><b>{n ? Math.round((sum('no_shows') / n) * 100) : 0}%</b><span>{t('no-shows')}</span></div>
           </div>
-          <div className="card" style={{ padding: '10px 22px' }}>
+          <div className="card" style={{ padding: '10px 22px' }} data-mm={t('Report')}>
             <table className="t">
               <tbody>
                 {byDay.slice().reverse().map((d) => {
@@ -660,6 +679,108 @@ function Report() {
             </table>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function Promo({ onClose }: { onClose: () => void }) {
+  const { club, toast, ask } = useApp();
+  const n = useLoad(() => api.rpc<number>('promo_audience', { p_club: club.id }), [club.id]);
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const count = n.data ?? 0;
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (await ask({ title: t('Send promo?'), body: t(count === 1 ? 'Emails {n} person.' : 'Emails {n} people.', { n: count }), ok: t('Send'), danger: false }) === null) return;
+    setBusy(true);
+    try { const r = await api.rpc<{ queued: number }>('queue_promo', { p_club: club.id, p_subject: subject, p_body: body }); toast(t('Queued · {n} emails', { n: r.queued })); onClose(); }
+    catch (er) { toast(errText(er), 'err'); setBusy(false); }
+  }
+  return (
+    <Sheet onClose={onClose} title={t('Promo email')}>
+      <form className="stack" style={{ gap: 16 }} onSubmit={send}>
+        <div className="spread"><span className="field-k">{t('Opted in')}</span><b className="num">{n.loading ? '…' : count}</b></div>
+        <label className="field"><span>{t('Subject')}</span><input className="input" maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t('Open play this Friday')} required /></label>
+        <label className="field"><span>{t('Message')}</span><textarea className="input prose" maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} required /></label>
+        <button className="btn primary lg block" disabled={busy || !count || !subject.trim() || !body.trim()}>{busy ? <Spinner /> : t('Send')}</button>
+      </form>
+    </Sheet>
+  );
+}
+
+type LogRow = { id: number; at: string; action: string; detail: Record<string, any>; actor: string | null; actor_role: string | null; self: boolean;
+  ref_code: string | null; who: string | null; court: string | null; start: string | null; end: string | null; blackout: string | null };
+
+const ACTION: Record<string, string> = {
+  hold: 'Held', confirm: 'Booked', walk_in: 'Walk-in', dp_due: 'Fee requested', dp_submitted: 'Fee sent', dp_verified: 'Fee confirmed',
+  dp_rejected: 'Fee rejected', dp_refunded: 'Refunded', dp_forfeited: 'Fee kept', cancel: 'Cancelled', release: 'Hold let go',
+  check_in: 'Checked in', attended: 'Played', no_show: 'No-show', auto_no_show: 'Auto no-show', released_after_no_show: 'Freed after no-show',
+  move: 'Moved', blackout: 'Courts blocked', reopen: 'Court reopened', set_member: 'Membership', sign_up: 'Signed up',
+  promo_on: 'Promos on', promo_off: 'Promos off', promo_sent: 'Promo emailed', auto_expired: 'Hold ran out', auto_needs_review: 'Needs review', auto_completed: 'Finished',
+};
+const KINDS: Record<string, string[] | null> = {
+  All: null,
+  Bookings: ['hold', 'confirm', 'walk_in', 'move', 'check_in', 'attended', 'auto_completed', 'auto_expired'],
+  Cancels: ['cancel', 'release', 'dp_rejected', 'no_show', 'auto_no_show', 'released_after_no_show', 'auto_needs_review'],
+  Fees: ['dp_due', 'dp_submitted', 'dp_verified', 'dp_rejected', 'dp_refunded', 'dp_forfeited'],
+  Courts: ['blackout', 'reopen'],
+  People: ['sign_up', 'set_member', 'promo_on', 'promo_off', 'promo_sent'],
+};
+const BAD = new Set(['cancel', 'dp_rejected', 'no_show', 'auto_no_show', 'released_after_no_show', 'dp_forfeited', 'blackout']);
+
+function History() {
+  const { club } = useApp();
+  const [from, setFrom] = useState(shift(localDate(0), -6));
+  const [to, setTo] = useState(localDate(0));
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState('All');
+  const r = useLoad(() => api.rpc<LogRow[]>('desk_log', { p_club: club.id, p_from: from, p_to: to, p_q: q || null }), [from, to, q]);
+  const quiet = useCallback(() => { r.reload(true); }, [r.reload]);
+  usePoll(quiet, 30000);
+  const keep = KINDS[kind];
+  const rows = (r.data ?? []).filter((x) => !keep || keep.includes(x.action));
+  const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: club.timezone }).format(new Date(iso));
+  const days = rows.reduce<Record<string, LogRow[]>>((m, x) => { (m[dayOf(x.at)] ??= []).push(x); return m; }, {});
+  const by = (x: LogRow) => (!x.actor ? (x.action === 'hold' ? t('Guest') : t('System')) : x.self ? t('Player') : x.actor);
+  const what = (x: LogRow) => [x.ref_code, x.who, x.court && x.start ? `${x.court} · ${fmtDay(x.start)} ${fmtTime(x.start)}` : null, x.blackout].filter(Boolean).join(' · ');
+  const extra = (x: LogRow) => {
+    const d = x.detail ?? {};
+    return [d.reason && `"${d.reason}"`, d.ref && t('ref {ref}', { ref: d.ref }), d.subject && `"${d.subject}"`, d.count != null && t('{n} emails', { n: d.count }),
+      d.from && x.action === 'move' && t('from {time}', { time: fmtTime(d.from) }), d.paid && t('paid'), d.until && t('until {date}', { date: d.until })].filter(Boolean).join(' · ');
+  };
+  return (
+    <div className="stack" style={{ gap: 18 }}>
+      <div className="toolbar" data-mm={t('Filters')}>
+        <div className="row">
+          <input type="date" className="input" style={{ height: 42, width: 170 }} value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label={t('From')} />
+          <span className="faint">{t('to')}</span>
+          <input type="date" className="input" style={{ height: 42, width: 170 }} value={to} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label={t('To')} />
+        </div>
+        <div className="row">
+          <input className="input" style={{ height: 42, width: 220 }} placeholder={t('Search code, name, reason')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search history')} />
+          <button className="btn sm" style={{ height: 42 }} disabled={!rows.length}
+            onClick={() => downloadCSV(`tira_history_${from}_${to}.csv`, rows.map((x) => ({ time: x.at, action: t(ACTION[x.action] ?? x.action), by: by(x), code: x.ref_code ?? '', who: x.who ?? '', court: x.court ?? '', start: x.start ?? '', details: extra(x) })))}>{t('Export CSV')}</button>
+        </div>
+      </div>
+      <div className="chips" role="group" aria-label={t('Type')}>
+        {Object.keys(KINDS).map((k) => <button key={k} type="button" className="chip" aria-pressed={kind === k} onClick={() => setKind(k)}>{t(k)}</button>)}
+      </div>
+      {r.error ? <ErrorBox text={errText(r.error)} onRetry={() => r.reload()} /> : r.loading && !r.data ? <Loading /> : !rows.length ? <div className="card"><Empty title={t('Nothing logged')} /></div> : (
+        Object.entries(days).map(([d, list]) => (
+          <div key={d} className="log" data-mm={fmtDay(d + 'T12:00:00+08:00')}>
+            <h3 className="log-day">{fmtDay(d + 'T12:00:00+08:00')}<span className="num faint">{list.length}</span></h3>
+            {list.map((x) => (
+              <div key={x.id} className={`log-row ${BAD.has(x.action) ? 'bad' : ''}`} data-mm-tick>
+                <span className="log-t num">{fmtTime(x.at)}</span>
+                <span className="log-a">{t(ACTION[x.action] ?? x.action)}</span>
+                <span className="log-w">{what(x) || '—'}{extra(x) && <span className="faint"> · {extra(x)}</span>}</span>
+                <span className="log-by">{by(x)}</span>
+              </div>
+            ))}
+          </div>
+        ))
       )}
     </div>
   );

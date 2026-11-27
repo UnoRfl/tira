@@ -16,6 +16,7 @@ const FIX7 = read('../supabase/migrations/20261118000007_ip_from_proxy.sql');
 const FIX8 = read('../supabase/migrations/20261120000008_guest_ip_mobile_nat.sql');
 const FIX9 = read('../supabase/migrations/20261128000009_down_payment.sql');
 const FIX10 = read('../supabase/migrations/20261128000010_owner_answers.sql');
+const FIX12 = read('../supabase/migrations/20261128000012_history_reasons_promo.sql');
 const CLUB_SET = read('../src/db/club-settings.sql');
 const SEED = read('../supabase/seed.sql');
 
@@ -83,6 +84,7 @@ beforeEach(async () => {
   await db.exec(FIX8);
   await db.exec(FIX9);
   await db.exec(FIX10);
+  await db.exec(FIX12);
   await db.exec(SEED);
 });
 
@@ -721,5 +723,39 @@ describe('owner answers (2026-11-28)', () => {
     const kinds = (await db.query<{ booking_id: string; kind: string }>(`select booking_id, kind from public.notifications order by id`)).rows;
     expect(kinds).toEqual([{ booking_id: soon, kind: 'reminder' }, { booking_id: later, kind: 'refund_deadline' }]);
     expect(kinds.some((k) => k.booking_id === lastMinute)).toBe(false);
+  });
+});
+
+describe('history, reasons, promos (000012)', () => {
+  it('cancel keeps an optional reason; the desk history shows hold, confirm and cancel with it', async () => {
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const h = await call(a, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '13:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    await call(a, 'confirm_booking', { p_booking: h.id });
+    const c = await call(staff, 'cancel_booking', { p_booking: h.id, p_reason: '  Court repairs  ' });
+    expect(c.cancel_reason).toBe('Court repairs');
+    const n = (await db.query<{ kind: string; payload: any }>(`select kind, payload from public.notifications where booking_id = $1 and kind like 'cancel%'`, [h.id])).rows[0];
+    expect(n.kind).toBe('cancelled_by_club');
+    expect(n.payload.reason).toBe('Court repairs');
+    const log = await call(staff, 'desk_log', { p_club: CLUB, p_from: manilaDate(-1), p_to: manilaDate(1) });
+    const acts = log.filter((r: any) => r.ref_code === h.ref_code).map((r: any) => r.action);
+    expect(acts).toEqual(expect.arrayContaining(['hold', 'confirm', 'cancel']));
+    expect(log.find((r: any) => r.action === 'cancel').detail.reason).toBe('Court repairs');
+    expect(log.some((r: any) => r.action === 'sign_up')).toBe(true);
+    expect(await errOf(call(a, 'desk_log', { p_club: CLUB, p_from: manilaDate(-1), p_to: manilaDate(1) }))).toContain('staff_only');
+    // no reason is fine too
+    const h2 = await call(a, 'hold_slot', { p_court: C2, p_start: at(TOMORROW, '15:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    expect((await call(a, 'cancel_booking', { p_booking: h2.id })).cancel_reason).toBeNull();
+  });
+
+  it('promo opt-in is per player; only staff can queue, only opted-in people get it', async () => {
+    const a = await user('a@x.test'); const b = await user('b@x.test'); const staff = await user('s@x.test', 'staff');
+    expect((await call(a, 'set_promo', { p_opt_in: true })).contact.promo_opt_in).toBe(true);
+    expect(await errOf(call(a, 'queue_promo', { p_club: CLUB, p_subject: 'Hi', p_body: 'Sale' }))).toContain('staff_only');
+    expect(await call(staff, 'promo_audience', { p_club: CLUB })).toBe(1);
+    expect(await call(staff, 'queue_promo', { p_club: CLUB, p_subject: 'Hi', p_body: 'Open play Friday' })).toEqual({ queued: 1 });
+    expect(await errOf(call(staff, 'queue_promo', { p_club: CLUB, p_subject: 'Hi', p_body: 'Again' }))).toBe('promo_too_soon');
+    const rows = (await db.query<{ contact_id: string }>(`select contact_id from public.notifications where kind = 'promo'`)).rows;
+    expect(rows.length).toBe(1);
+    void b;
   });
 });

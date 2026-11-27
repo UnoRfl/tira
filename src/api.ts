@@ -53,7 +53,7 @@ function demoBackend(): Backend {
   try { sess = JSON.parse(localStorage.getItem('demo_session') || 'null'); } catch { /* none */ }
 
   async function open(fresh = false): Promise<PGlite> {
-    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, seed, demo, demoDp, clubSet] = await Promise.all([
+    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, fix12, seed, demo, demoDp, clubSet] = await Promise.all([
       import('@electric-sql/pglite'),
       import('@electric-sql/pglite/contrib/btree_gist'),
       import('./db/shim.sql?raw'),
@@ -64,6 +64,7 @@ function demoBackend(): Backend {
       import('../supabase/migrations/20261120000008_guest_ip_mobile_nat.sql?raw'),
       import('../supabase/migrations/20261128000009_down_payment.sql?raw'),
       import('../supabase/migrations/20261128000010_owner_answers.sql?raw'),
+      import('../supabase/migrations/20261128000012_history_reasons_promo.sql?raw'),
       import('../supabase/seed.sql?raw'),
       import('./db/demo-seed.sql?raw'),
       import('./db/demo-dp.sql?raw'),
@@ -91,6 +92,7 @@ function demoBackend(): Backend {
     await db.exec(fix8.default);
     await db.exec(fix9.default);
     await db.exec(fix10.default);
+    await db.exec(fix12.default);
     await db.exec(demoDp.default);
     await db.exec(clubSet.default);
     return db;

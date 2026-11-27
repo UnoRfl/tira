@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { t } from '../i18n';
 
 /** AI-generated artwork lives in /public/brand (prompts in BRAND-PROMPTS.md).
@@ -45,7 +46,8 @@ export function Sheet({ onClose, title, children }: { onClose: () => void; title
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', f); document.body.style.overflow = o; };
   }, [onClose]);
-  return (
+  // portal: a sheet opened inside a positioned page (desk) must still cover the screen and scroll
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet dark gridbg" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
         <div className="grab" />
@@ -55,7 +57,43 @@ export function Sheet({ onClose, title, children }: { onClose: () => void; title
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+export type AskOpts = {
+  title: string; body?: ReactNode; ok: string; cancel?: string;
+  /** quick-pick reasons; the field stays optional and free to type */
+  reasons?: string[]; danger?: boolean;
+};
+
+/** Confirm step for anything that cancels, removes or frees a court. Resolves the reason ('' = none) or null. */
+export function ConfirmSheet({ opts, onDone }: { opts: AskOpts; onDone: (reason: string | null) => void }) {
+  const [reason, setReason] = useState('');
+  return (
+    <Sheet onClose={() => onDone(null)} title={opts.title}>
+      <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); onDone(reason.trim()); }}>
+        {opts.body && <div className="muted">{opts.body}</div>}
+        {opts.reasons && (
+          <div className="stack" style={{ gap: 10 }}>
+            <label className="field"><span>{t('Reason (optional)')}</span>
+              <input className="input" list="ask-reasons" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Pick or type one')} />
+              <datalist id="ask-reasons">{opts.reasons.map((r) => <option key={r} value={r} />)}</datalist>
+            </label>
+            <div className="chips" role="group" aria-label={t('Common reasons')}>
+              {opts.reasons.map((r) => (
+                <button type="button" key={r} className="chip" aria-pressed={reason === r} onClick={() => setReason(reason === r ? '' : r)}>{r}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="row confirm-row">
+          <button type="button" className="btn grow" onClick={() => onDone(null)}>{opts.cancel ?? t('Keep it')}</button>
+          <button className={`btn grow ${opts.danger === false ? 'primary' : 'ink-btn'}`} autoFocus={!opts.reasons}>{opts.ok}</button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 

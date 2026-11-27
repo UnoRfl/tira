@@ -572,4 +572,28 @@ textarea.input.prose { font-family: var(--body); font-size: .95rem; min-height: 
   .grid-head { top: 60px; }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
+/* ── dark-mode browsers: Tira's own dark theme (black / char / bone / volt), not the browser's inversion.
+   The cream sections become char (#111210) so they still read as a separate layer from the black hero and board. ── */
+:root { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111210; --bg-deep: #171914; --surface: #181a16; --surface-2: #1d1f1a;
+    --ink: var(--bone); --ink-2: #c9cac2; --ink-3: #9a9c93;
+    --hair: #33362f; --hair-2: #23251f;
+    --accent-ink: var(--volt);
+    --lime-deep: var(--volt); --sage-deep: var(--signal); --peri-deep: var(--volt);
+    --peach: #23251f; --peach-deep: var(--bone); --rose: #23251f; --rose-deep: #e6e2d6;
+    --honey: #2a2c1c; --honey-deep: #e2f0a8;
+    --gridline: rgba(244, 241, 232, .04);
+  }
+  /* headline fills drawn in dark ink → bone versions */
+  .tx-grid { background-image: linear-gradient(90deg, rgba(176,172,160,.55) 1px, transparent 1px), linear-gradient(rgba(176,172,160,.55) 1px, transparent 1px), linear-gradient(180deg, #f4f1e8 30%, #b8b5aa); }
+  .tx-scan { background: repeating-linear-gradient(0deg, #f4f1e8 0 3px, #8f9188 3px 4px); -webkit-background-clip: text; background-clip: text; }
+  .day[aria-pressed='true'] { background: var(--bone); color: var(--black); }
+  .day[aria-pressed='true'] small:first-child { color: var(--court); }
+  .over { box-shadow: 0 -24px 48px -12px rgba(0, 0, 0, .8); }
+  .note.ok { color: var(--signal); }
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

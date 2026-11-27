@@ -18,6 +18,10 @@ it should feel like a sports broadcast graphic, not a generic app.
 - Volt → green gradients (`--flow`) only on primary buttons, the ticket, bars, the ticker. Nowhere else.
 - Light regions use the `:root` tokens; wrap anything dark in `.dark` (or `body:has(.page-dark)` for whole pages). Never hard-code a colour a token already covers.
 
+## Dark-mode browsers
+
+Tira ships its own dark theme (`prefers-color-scheme: dark` at the end of `styles.css`; `<meta name="color-scheme" content="light dark">` stops Chrome auto-dark / reader add-ons from inverting it). Cream sections become char `#111210`, ink becomes bone, and the dark-ink headline fills (`.tx-grid`, `.tx-scan`) switch to bone versions. Any new colour must work in both: use tokens, and if you hard-code a dark-ink effect, add its dark-mode twin.
+
 ## Type
 
 - **Big Shoulders Display** 800–900, UPPERCASE for headings, numbers, court names. Line-height ≈ .94, never tighter; multi-line headings with accents (Ñ in Las Piñas) or long text get ~1.08 so marks don't touch the line above.

@@ -6,7 +6,13 @@ export type Club = {
   price_per_hour_cents: number; slot_minutes: number[]; granularity: number;
   public_window_days: number; member_window_days: number; cancel_cutoff_min: number;
   courts: { id: string; name: string }[];
+  dp?: DpConfig;
 };
+export type DpConfig = {
+  enabled: boolean; per_hour_cents: number; for_all: boolean; for_prime: boolean; min_minutes: number; for_strikes: boolean;
+  pay_min: number; refund_min: number; gcash_name: string; gcash_number: string; qr: string;
+};
+export type DpStatus = 'none' | 'due' | 'submitted' | 'verified' | 'rejected' | 'refund_due' | 'refunded' | 'forfeited';
 export type Occupied = { start: string; end: string; kind: string; held: boolean; mine: boolean; booking_id: string | null };
 export type Availability = {
   closed: boolean; date: string; opens?: string; closes?: string; now: string; prime?: string[];
@@ -16,6 +22,8 @@ export type Booking = {
   id: string; ref_code: string; status: string; court_id: string; court_name: string;
   start: string; end: string; price_cents: number; currency: string; paid_status: string;
   source: string; hold_expires_at: string | null;
+  dp_cents?: number; dp_status?: DpStatus; dp_ref?: string | null; dp_at?: string | null; released_later?: number;
+  pay_to?: { name: string; number: string; qr: string } | null;
   contact_id?: string; name?: string; email?: string; phone?: string; is_member?: boolean; strikes?: number;
 };
 export type Me = {
@@ -71,6 +79,11 @@ const ERR: Record<string, string> = {
   cannot_check_in: 'This booking can’t be checked in.',
   not_in_review: 'Already reviewed.',
   cannot_move: 'Only upcoming bookings can be moved.',
+  dp_pending_other: 'Pay the fee on your other booking first.',
+  dp_ref_bad: 'Check the reference number on your receipt.',
+  dp_ref_used: 'That reference was already used.',
+  not_awaiting_dp: 'This booking isn’t waiting for a reservation fee.',
+  nothing_to_refund: 'Already settled.',
 };
 export const errText = (e: any) => ERR[e?.code] ?? (navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.');
 
@@ -127,7 +140,7 @@ export function useHash(): [string, (h: string) => void] {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  held: 'On hold', confirmed: 'Booked', checked_in: 'Checked in', completed: 'Played',
+  held: 'On hold', awaiting_dp: 'Fee pending', confirmed: 'Booked', checked_in: 'Checked in', completed: 'Played',
   cancelled: 'Cancelled', expired: 'Expired', no_show: 'No-show', needs_review: 'Review',
 };
 

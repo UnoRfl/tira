@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
+import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
 import {
   STATUS_LABEL, downloadCSV, errText, fmtDay, fmtTime, localDate, manilaISO, peso, useLoad, usePoll, uuid, type Booking,
 } from '../lib';
 
-type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[] };
-type Tab = 'board' | 'review' | 'members' | 'block' | 'report';
-const TABS: Record<Tab, string> = { board: 'Today', review: 'Review', members: 'Members', block: 'Block courts', report: 'Report' };
+type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[]; dp_queue?: Booking[]; refunds?: Booking[] };
+type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'report';
+const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', report: 'Report' };
+const toCollect = (b: Booking) => b.price_cents - (b.dp_status === 'verified' ? b.dp_cents ?? 0 : 0);
 
 export function Desk() {
   const { me, club } = useApp();
@@ -24,19 +26,23 @@ export function Desk() {
   }
 
   const review = day.data?.needs_review.length ?? 0;
+  const dpCount = (day.data?.dp_queue?.filter((b) => b.dp_status === 'submitted').length ?? 0) + (day.data?.refunds?.length ?? 0);
+  const showDp = !!club.dp?.enabled || !!day.data?.dp_queue?.length || !!day.data?.refunds?.length;
   return (
     <section className="wrap section stack" style={{ gap: 22 }}>
       <div className="spread" style={{ alignItems: 'end' }}>
         <div><span className="eyebrow">Front desk</span><h2 style={{ marginTop: 10 }}>{club.name}</h2></div>
         <div className="tabs" role="tablist">
-          {(Object.keys(TABS) as Tab[]).map((t) => (
+          {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'dp' || showDp).map((t) => (
             <button key={t} role="tab" aria-pressed={tab === t} onClick={() => setTab(t)}>
               {TABS[t]}{t === 'review' && review > 0 && <span className="count">{review}</span>}
+              {t === 'dp' && dpCount > 0 && <span className="count">{dpCount}</span>}
             </button>
           ))}
         </div>
       </div>
       {tab === 'board' && <Board date={date} setDate={setDate} day={day} />}
+      {tab === 'dp' && <DpDesk day={day} />}
       {tab === 'review' && <Review day={day} />}
       {tab === 'members' && <Members />}
       {tab === 'block' && <Block onDone={() => day.reload(true)} />}
@@ -61,6 +67,16 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
     finally { setBusy(null); }
   }
 
+  async function noShow(b: Booking) {
+    setBusy(b.id);
+    try {
+      const r = await api.rpc<Booking>('review_booking', { p_booking: b.id, p_no_show: true });
+      toast(r.released_later ? `No-show · court freed + ${r.released_later} later booking${r.released_later > 1 ? 's' : ''}` : 'No-show · court freed');
+      day.reload(true); if (found?.id === b.id) setFound(r);
+    } catch (e) { toast(errText(e), 'err'); }
+    finally { setBusy(null); }
+  }
+
   async function lookup(e: React.FormEvent) {
     e.preventDefault();
     if (!ref.trim()) return;
@@ -77,6 +93,16 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
     const e = new Date(b.end).getTime();
     return (
       <div className="row" style={{ gap: 6 }}>
+        {b.status === 'awaiting_dp' && <>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, 'Fee confirmed · booked')}>Fee paid</button>
+          <button className="btn sm ghost" style={{ color: 'var(--rose-deep)' }} disabled={busy === b.id}
+            onClick={() => confirm(`No fee from ${b.name}? This frees the court.`) && act(b, 'reject_dp', { p_booking: b.id }, 'Fee rejected · court freed')}>No fee</button>
+        </>}
+        {b.status === 'needs_review' && <>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, 'Checked in')}>Arrived</button>
+          <button className="btn sm danger" disabled={busy === b.id}
+            onClick={() => confirm(`${b.name} didn't come? Frees the court and their later bookings today.`) && noShow(b)}>No-show</button>
+        </>}
         {b.status === 'confirmed' && <>
           <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, 'Checked in and paid')}>Check in + paid</button>
           <button className="btn sm" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, 'Checked in')}>Check in</button>
@@ -109,7 +135,8 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
             <span className="who">{b.name || 'Guest'} {b.is_member && <span className="tag peri">M</span>} {!!b.strikes && <span className="tag rose">{b.strikes}×</span>}</span>
             <span className={`status ${b.status}`}>{STATUS_LABEL[b.status]}</span>
           </div>
-          <div className="meta"><b>{b.ref_code}</b> · {peso(b.price_cents)} {b.paid_status === 'unpaid' ? 'to collect' : 'paid'}{b.source === 'desk' ? ' · walk-in' : ''}</div>
+          <div className="meta"><b>{b.ref_code}</b> · {b.paid_status === 'unpaid' ? `${peso(toCollect(b))} to collect` : `${peso(b.price_cents)} paid`}{b.source === 'desk' ? ' · walk-in' : ''}</div>
+          {dpLine(b) && <div className="meta">{dpLine(b)}{b.dp_ref ? ` · ref ${b.dp_ref}` : ''}</div>}
           <Actions b={b} />
         </div>
       </div>
@@ -285,11 +312,81 @@ function Move({ b, onClose, onDone }: { b: Booking; onClose: () => void; onDone:
   );
 }
 
+function DpDesk({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
+  const { toast } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
+  const queue = day.data?.dp_queue ?? [];
+  const refunds = day.data?.refunds ?? [];
+  async function act(b: Booking, fn: string, args: Record<string, unknown>, msg: string) {
+    setBusy(b.id);
+    try { await api.rpc(fn, args); toast(msg); day.reload(true); }
+    catch (e) { toast(errText(e), 'err'); }
+    finally { setBusy(null); }
+  }
+  if (!queue.length && !refunds.length) return <div className="card"><Empty title="All clear">No reservation fees to check.</Empty></div>;
+  return (
+    <div className="stack" style={{ gap: 22 }}>
+      {queue.length > 0 && (
+        <div className="stack">
+          <h3>To check</h3>
+          <div className="list">
+            {queue.map((b) => (
+              <div key={b.id} className="person">
+                <div className="avatar">{initials(b.name)}</div>
+                <div>
+                  <div className="row" style={{ gap: 8 }}><span className="who" style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{b.name}</span>
+                    <b className="num">{peso(b.dp_cents ?? 0)}</b></div>
+                  <div className="small muted">{b.court_name} · {fmtDay(b.start)} {fmtTime(b.start)} · {b.ref_code}</div>
+                  {b.dp_status === 'submitted'
+                    ? <div className="dp-ref">Ref {b.dp_ref}</div>
+                    : <div className="tiny faint">Not sent yet{b.hold_expires_at ? ` · until ${fmtTime(b.hold_expires_at)}` : ''}</div>}
+                </div>
+                <div className="row actions">
+                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'verify_dp', { p_booking: b.id }, 'Fee confirmed · booked')}>Paid</button>
+                  <button className="btn sm danger" disabled={busy === b.id}
+                    onClick={() => confirm(`No payment with ref ${b.dp_ref ?? '—'}? This frees the court${b.dp_status === 'submitted' ? ' and counts as a strike' : ''}.`)
+                      && act(b, 'reject_dp', { p_booking: b.id }, 'Rejected · court freed')}>Not found</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {refunds.length > 0 && (
+        <div className="stack">
+          <h3>Refunds to send</h3>
+          <div className="list">
+            {refunds.map((b) => (
+              <div key={b.id} className="person">
+                <div className="avatar">{initials(b.name)}</div>
+                <div>
+                  <div className="row" style={{ gap: 8 }}><span className="who" style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{b.name}</span>
+                    <b className="num">{peso(b.dp_cents ?? 0)}</b></div>
+                  <div className="small muted">{[b.phone, b.email].filter(Boolean).join(' · ')}</div>
+                  <div className="tiny faint">Cancelled {fmtDay(b.start)} {fmtTime(b.start)}{b.dp_ref ? ` · ref ${b.dp_ref}` : ''}</div>
+                </div>
+                <div className="row actions">
+                  <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'refunded' }, 'Marked refunded')}>Refunded</button>
+                  <button className="btn sm ghost" disabled={busy === b.id} onClick={() => act(b, 'settle_dp', { p_booking: b.id, p_outcome: 'forfeited' }, 'Fee kept')}>Keep</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Review({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
   const { toast } = useApp();
   const list = day.data?.needs_review ?? [];
   async function decide(b: Booking, noShow: boolean) {
-    try { await api.rpc('review_booking', { p_booking: b.id, p_no_show: noShow }); toast(noShow ? 'No-show recorded' : 'Marked as played'); day.reload(true); }
+    try {
+      const r = await api.rpc<Booking>('review_booking', { p_booking: b.id, p_no_show: noShow });
+      toast(!noShow ? 'Marked as played' : r.released_later ? `No-show · ${r.released_later} later booking${r.released_later > 1 ? 's' : ''} freed` : 'No-show recorded');
+      day.reload(true);
+    }
     catch (e) { toast(errText(e), 'err'); }
   }
   if (!list.length) return <div className="card"><Empty title="All clear">No one to review.</Empty></div>;

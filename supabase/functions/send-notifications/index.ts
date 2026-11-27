@@ -1,4 +1,4 @@
-// Drains public.notifications and emails each one (booking confirmed / cancelled / moved).
+// Drains public.notifications and emails each one (booked / cancelled / moved / reservation fee / no-show).
 // Woken every minute by pg_cron (migration 000006) with the private notify key in the body.
 // Holds no database key: it calls claim/finish_notification with the public publishable key,
 // and those refuse to work without the notify key. Gmail SMTP over 465 (25/587 are blocked on Edge).
@@ -13,7 +13,10 @@ const GMAIL_PASS = Deno.env.get('GMAIL_APP_PASSWORD');
 
 type Note = {
   id: number; kind: string; email: string; name: string | null; club: string; timezone: string;
-  payload: { ref_code: string; court_name: string; start: string; end: string; price_cents: number; currency: string; from?: { start: string } };
+  payload: {
+    ref_code: string; court_name: string; start: string; end: string; price_cents: number; currency: string; from?: { start: string };
+    dp_cents?: number; dp_status?: string; gcash_name?: string; gcash_number?: string; pay_by?: string; strikes?: number; limit?: number;
+  };
 };
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -38,11 +41,26 @@ function when(n: Note, iso: string) {
 function compose(n: Note) {
   const p = n.payload;
   const w = when(n, p.start);
-  const price = p.price_cents ? `₱${(p.price_cents / 100).toLocaleString('en-PH')}` : '';
+  const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH')}`;
+  const price = p.price_cents ? peso(p.price_cents) : '';
+  const dp = p.dp_cents ? peso(p.dp_cents) : '';
+  const balance = p.dp_cents ? peso(p.price_cents - p.dp_cents) : '';
+  const payBy = p.pay_by ? new Date(p.pay_by).toLocaleTimeString('en-PH', { timeZone: n.timezone, hour: 'numeric', minute: '2-digit' }) : '';
+  const dpAfterCancel = p.dp_status === 'refund_due' ? ` We'll send back your ${dp} reservation fee.`
+    : p.dp_status === 'forfeited' ? ` Your ${dp} reservation fee is kept, since it was less than a day before.` : '';
   const copy: Record<string, { tag: string; subject: string; title: string; line: string; pill: string }> = {
-    booking_confirmed: { tag: 'Booked', subject: `Booked: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your court is booked', line: 'Show this code at the desk when you arrive. Pay at the club.', pill: '#c8f169' },
-    cancelled: { tag: 'Cancelled', subject: `Cancelled: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your booking is cancelled', line: 'The court is free for someone else now. Book again any time.', pill: '#ece6dc' },
-    cancelled_by_club: { tag: 'Cancelled by the club', subject: `The club cancelled your booking (${w.day})`, title: 'The club cancelled your booking', line: 'Sorry about this. Book another time or ask at the desk.', pill: '#ffd7c9' },
+    booking_confirmed: { tag: 'Booked', subject: `Booked: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your court is booked',
+      line: p.dp_status === 'verified' ? `Reservation fee of ${dp} received. Pay the other ${balance} at the club. Show this code at the desk.` : 'Show this code at the desk when you arrive. Pay at the club.', pill: '#c8f169' },
+    cancelled: { tag: 'Cancelled', subject: `Cancelled: ${p.court_name}, ${w.day} ${w.time}`, title: 'Your booking is cancelled', line: 'The court is free for someone else now.' + dpAfterCancel + ' Book again any time.', pill: '#ece6dc' },
+    cancelled_by_club: { tag: 'Cancelled by the club', subject: `The club cancelled your booking (${w.day})`, title: 'The club cancelled your booking', line: 'Sorry about this.' + dpAfterCancel + ' Book another time or ask at the desk.', pill: '#ffd7c9' },
+    dp_due: { tag: 'Reservation fee', subject: `Pay your ${dp} reservation fee: ${p.court_name}, ${w.day} ${w.time}`, title: 'Pay your reservation fee',
+      line: `Send ${dp} by GCash or Maya${p.gcash_number ? ` to ${p.gcash_number}${p.gcash_name ? ` (${p.gcash_name})` : ''}` : ''}${payBy ? ` before ${payBy}` : ''}, then type the reference number in My bookings. It comes off your total, and the desk confirms it.`, pill: '#fbe39a' },
+    dp_rejected: { tag: 'Fee not found', subject: `We couldn't find your reservation fee (${w.day})`, title: "We couldn't find your reservation fee",
+      line: 'The court has been freed. If you did pay, reply to this email with your receipt and the desk will sort it out.', pill: '#ffd7c9' },
+    no_show: { tag: 'Missed booking', subject: `Missed booking: ${p.court_name}, ${w.day}`, title: 'We missed you',
+      line: `This counts as a no-show${p.strikes ? ` (${p.strikes} of ${p.limit ?? 3})` : ''}.${p.dp_status === 'forfeited' ? ` Your ${dp} reservation fee is kept.` : ''} At ${p.limit ?? 3}, online booking pauses. If this is a mistake, reply to this email.`, pill: '#ffd7c9' },
+    released_no_show: { tag: 'Released', subject: `Your later booking was released (${w.day} ${w.time})`, title: 'Your later booking was released',
+      line: 'You missed your earlier court today, so this one was freed for other players.', pill: '#ece6dc' },
     moved_by_club: { tag: 'Moved', subject: `Your booking moved: ${p.court_name}, ${w.day} ${w.time}`, title: 'The club moved your booking', line: p.from?.start ? `It was ${when(n, p.from.start).day}, ${when(n, p.from.start).time}. Here is the new time.` : 'Here is the new time.', pill: '#c8f169' },
   };
   const c = copy[n.kind];

@@ -14,6 +14,7 @@ const FIX4 = read('../supabase/migrations/20261118000004_review_fixes.sql');
 const FIX5 = read('../supabase/migrations/20261118000005_notification_sender.sql');
 const FIX7 = read('../supabase/migrations/20261118000007_ip_from_proxy.sql');
 const FIX8 = read('../supabase/migrations/20261120000008_guest_ip_mobile_nat.sql');
+const FIX9 = read('../supabase/migrations/20261128000009_down_payment.sql');
 const SEED = read('../supabase/seed.sql');
 
 const CLUB = '00000000-0000-4000-8000-000000000001';
@@ -78,6 +79,7 @@ beforeEach(async () => {
   await db.exec(FIX5);
   await db.exec(FIX7);
   await db.exec(FIX8);
+  await db.exec(FIX9);
   await db.exec(SEED);
 });
 
@@ -196,8 +198,9 @@ describe('server functions', () => {
     };
     await h(C1, '08:00'); await h(C1, '09:00');
     expect(await errOf(h(C1, '10:00'))).toBe('daily_limit');
-    await h(C1, '13:00', 60, manilaDate(2));
-    expect(await errOf(h(C1, '14:00', 60, manilaDate(2)))).toBe('too_many_active');
+    const other = [manilaDate(1), manilaDate(2)].find((d) => d !== TOMORROW)!; // a different day (on Saturday, +2 is TOMORROW)
+    await h(C1, '13:00', 60, other);
+    expect(await errOf(h(C1, '14:00', 60, other))).toBe('too_many_active');
   });
 
   it('cancel cutoff applies to players, not staff', async () => {
@@ -218,7 +221,7 @@ describe('server functions', () => {
     const me = await call(a, 'me', {});
     for (let i = 0; i < 3; i++) {
       const b = await db.query<{ id: string }>(`insert into public.bookings (ref_code, club_id, contact_id, court_id, slot, status, price_cents, currency, client_request_id)
-        values ($5, $1, $2, $3, tstzrange(now() - interval '2 days' - make_interval(hours => $4), now() - interval '2 days' - make_interval(hours => $4) + interval '1 hour'), 'confirmed', 50000, 'PHP', gen_random_uuid()) returning id`,
+        values ($5, $1, $2, $3, tstzrange(now() - interval '1 hour' - make_interval(hours => $4), now() - make_interval(hours => $4)), 'confirmed', 50000, 'PHP', gen_random_uuid()) returning id`,
         [CLUB, me.contact.id, C1, i * 2, 'NS000' + i]);
       await call(staff, 'desk_day', { p_club: CLUB, p_date: manilaDate(0) }); // sweeps
       const st = await db.query(`select status from public.bookings where id = $1`, [b.rows[0].id]);
@@ -460,3 +463,206 @@ describe('email outbox sender', () => {
     expect(closed).toHaveLength(1);
   });
 });
+
+describe('down payment (GCash/Maya, desk confirms)', () => {
+  const enableDp = (extra: Record<string, unknown> = {}) =>
+    db.query(`update public.clubs set config = config || $1::jsonb`, [JSON.stringify({ dp_enabled: true, dp_gcash_name: 'Tira', dp_gcash_number: '0917 000 0000', ...extra })]);
+  const hold = (who: Who, start: string, minutes = 90, court = C1) =>
+    call(who, 'hold_slot', { p_court: court, p_start: at(TOMORROW, start), p_minutes: minutes, p_client_request_id: randomUUID() });
+  const row = async (id: string) => (await db.query<any>(`select b.status, b.dp_status, b.dp_cents, b.dp_ref,
+      (select string_agg(cb.status, ',') from public.court_blocks cb where cb.ref_id = b.id) as blk
+    from public.bookings b where b.id = $1`, [id])).rows[0];
+  const kinds = async (id: string) => (await db.query<{ kind: string }>(`select kind from public.notifications where booking_id = $1 order by id`, [id])).rows.map((r) => r.kind);
+
+  it('is off until the club turns it on', async () => {
+    const a = await user('a@x.test');
+    const h = await hold(a, '13:00');
+    expect(h.dp_cents).toBe(0);
+    expect((await call(a, 'confirm_booking', { p_booking: h.id })).status).toBe('confirmed');
+  });
+
+  it('test mode: only listed testers pay the fee, and only they see the pay-to details', async () => {
+    await db.query(`update public.clubs set config = config || $1::jsonb`, [JSON.stringify({
+      dp_enabled: false, dp_testers: ['Tester@x.test'], dp_gcash_name: 'Private Name', dp_gcash_number: '0999 111 2222', dp_qr: 'data:image/png;base64,AAAA' })]);
+    const t = await user('tester@x.test'); const a = await user('a@x.test');
+    const info = await call(null, 'club_info', { p_club: CLUB });
+    expect(info.dp).toMatchObject({ enabled: false, gcash_name: '', gcash_number: '', qr: '' });
+    expect(JSON.stringify(info)).not.toContain('0999');
+    const other = await hold(a, '13:00');
+    expect(other.dp_cents).toBe(0);
+    const mine = await hold(t, '16:00');
+    expect(mine.dp_cents).toBe(37500);
+    const r = await call(t, 'confirm_booking', { p_booking: mine.id });
+    expect(r.status).toBe('awaiting_dp');
+    expect(r.pay_to).toEqual({ name: 'Private Name', number: '0999 111 2222', qr: 'data:image/png;base64,AAAA' });
+    const av = await call(null, 'availability', { p_club: CLUB, p_date: TOMORROW });
+    expect(JSON.stringify(av)).not.toContain('0999');
+  });
+
+  it('off-peak hour books straight away; 90 min and peak need a DP, held 20 minutes', async () => {
+    await enableDp();
+    const a = await user('a@x.test'); const b = await user('b@x.test');
+    const plain = await hold(a, '13:00', 60);
+    expect(plain.dp_cents).toBe(0);
+    expect((await call(a, 'confirm_booking', { p_booking: plain.id })).status).toBe('confirmed');
+    const long = await hold(b, '14:00', 90);
+    expect(long.dp_cents).toBe(37500); // 250 per hour x 1.5 h
+    const r = await call(b, 'confirm_booking', { p_booking: long.id });
+    expect(r).toMatchObject({ status: 'awaiting_dp', dp_status: 'due', dp_cents: 37500 });
+    const left = (new Date(r.hold_expires_at).getTime() - Date.now()) / 60e3;
+    expect(left).toBeGreaterThan(19); expect(left).toBeLessThanOrEqual(20);
+    expect(await kinds(long.id)).toEqual(['dp_due']);
+    const peak = await hold(a, '18:00', 60, C2);
+    expect(peak.dp_cents).toBe(25000);
+  });
+
+  it('a strike means a DP even off-peak', async () => {
+    await enableDp();
+    const a = await user('a@x.test');
+    await insertBooking(a, `now() - interval '2 hours'`, `now() - interval '1 hour'`, 'no_show');
+    expect((await hold(a, '13:00', 60)).dp_cents).toBe(25000);
+  });
+
+  it('reference, then desk verifies: booked + email; a reference cannot be used twice', async () => {
+    await enableDp();
+    const a = await user('a@x.test'); const b = await user('b@x.test'); const staff = await user('s@x.test', 'staff');
+    const h = await hold(a, '13:00');
+    await call(a, 'confirm_booking', { p_booking: h.id });
+    expect(await errOf(call(a, 'submit_dp', { p_booking: h.id, p_ref: '12' }))).toBe('dp_ref_bad');
+    expect(await errOf(call(b, 'submit_dp', { p_booking: h.id, p_ref: '1234 567 890123' }))).toBe('not_yours');
+    const s = await call(a, 'submit_dp', { p_booking: h.id, p_ref: '1234 567 890123' });
+    expect(s).toMatchObject({ status: 'awaiting_dp', dp_status: 'submitted', dp_ref: '1234567890123', hold_expires_at: null });
+    expect((await row(h.id)).blk).toBe('active'); // locked while the desk checks: no expiry
+    const h2 = await hold(b, '16:00');
+    await call(b, 'confirm_booking', { p_booking: h2.id });
+    expect(await errOf(call(b, 'submit_dp', { p_booking: h2.id, p_ref: '1234567890123' }))).toBe('dp_ref_used');
+    expect(await errOf(call(a, 'verify_dp', { p_booking: h.id }))).toBe('staff_only');
+    const v = await call(staff, 'verify_dp', { p_booking: h.id });
+    expect(v).toMatchObject({ status: 'confirmed', dp_status: 'verified', paid_status: 'unpaid' });
+    expect(await kinds(h.id)).toEqual(['dp_due', 'booking_confirmed']);
+    const day = await call(staff, 'desk_day', { p_club: CLUB, p_date: TOMORROW });
+    expect(day.dp_queue.map((x: any) => x.id)).toEqual([h2.id]);
+  });
+
+  it('desk rejects a fake reference: slot freed, and it counts as a strike', async () => {
+    await enableDp();
+    const a = await user('a@x.test'); const b = await user('b@x.test'); const staff = await user('s@x.test', 'staff');
+    const h = await hold(a, '13:00');
+    await call(a, 'confirm_booking', { p_booking: h.id });
+    await call(a, 'submit_dp', { p_booking: h.id, p_ref: '9999999999999' });
+    const r = await call(staff, 'reject_dp', { p_booking: h.id });
+    expect(r).toMatchObject({ status: 'cancelled', dp_status: 'rejected' });
+    expect((await call(a, 'me', {})).contact.strikes).toBe(1);
+    expect(await kinds(h.id)).toEqual(['dp_due', 'dp_rejected']);
+    expect((await hold(b, '13:00')).status).toBe('held'); // slot is free again
+  });
+
+  it('no reference in time: the booking expires and the slot frees itself', async () => {
+    await enableDp();
+    const a = await user('a@x.test'); const b = await user('b@x.test'); const staff = await user('s@x.test', 'staff');
+    const h = await hold(a, '13:00');
+    await call(a, 'confirm_booking', { p_booking: h.id });
+    await db.query(`update public.court_blocks set hold_expires_at = now() - interval '1 second' where ref_id = $1`, [h.id]);
+    await call(staff, 'desk_day', { p_club: CLUB, p_date: TOMORROW }); // sweeps
+    expect(await row(h.id)).toMatchObject({ status: 'expired', dp_status: 'none', blk: 'released' });
+    expect(await errOf(call(a, 'submit_dp', { p_booking: h.id, p_ref: '1234567890123' }))).toBe('not_awaiting_dp');
+    expect((await hold(b, '13:00')).status).toBe('held');
+  });
+
+  it('one unpaid DP at a time', async () => {
+    await enableDp({ max_minutes_per_day: 600 });
+    const a = await user('a@x.test');
+    const h1 = await hold(a, '08:00');
+    await call(a, 'confirm_booking', { p_booking: h1.id });
+    const h2 = await hold(a, '13:00', 60, C2);
+    expect(h2.dp_cents).toBe(0);
+    expect((await call(a, 'confirm_booking', { p_booking: h2.id })).status).toBe('confirmed'); // no DP needed: fine
+    await db.query(`update public.clubs set config = config || '{"dp_for_all": true}'`);
+    const h3 = await hold(a, '16:00', 60, C2);
+    expect(await errOf(call(a, 'confirm_booking', { p_booking: h3.id }))).toBe('dp_pending_other');
+  });
+
+  it('refunds: 24 h+ ahead refund due; later kept; the club cancelling refund due; desk settles', async () => {
+    await enableDp();
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const F = `date_bin('30 min', now(), timestamptz '2000-01-01')`;
+    const early = await insertBooking(a, `${F} + interval '30 hours'`, `${F} + interval '31 hours'`, 'confirmed', 'verified');
+    const late = await insertBooking(a, `${F} + interval '6 hours'`, `${F} + interval '7 hours'`, 'confirmed', 'verified');
+    const club = await insertBooking(a, `${F} + interval '8 hours'`, `${F} + interval '9 hours'`, 'confirmed', 'verified');
+    expect((await call(a, 'cancel_booking', { p_booking: early })).dp_status).toBe('refund_due');
+    expect((await call(a, 'cancel_booking', { p_booking: late })).dp_status).toBe('forfeited');
+    expect((await call(staff, 'cancel_booking', { p_booking: club })).dp_status).toBe('refund_due');
+    const day = await call(staff, 'desk_day', { p_club: CLUB, p_date: TOMORROW });
+    expect(day.refunds.map((x: any) => x.id).sort()).toEqual([early, club].sort());
+    expect((await call(staff, 'settle_dp', { p_booking: early, p_outcome: 'refunded' })).dp_status).toBe('refunded');
+    expect(await errOf(call(staff, 'settle_dp', { p_booking: early, p_outcome: 'refunded' }))).toBe('nothing_to_refund');
+    expect(await errOf(call(a, 'settle_dp', { p_booking: club, p_outcome: 'refunded' }))).toBe('staff_only');
+  });
+});
+
+describe('no-shows free the court', () => {
+  const F = `date_bin('30 min', now(), timestamptz '2000-01-01')`; // now, rounded down to the half hour
+  const Y = `((now() at time zone 'Asia/Manila')::date - 1)`;      // yesterday in Manila
+  const yAt = (hm: string) => `(${Y} + time '${hm}') at time zone 'Asia/Manila'`;
+  const st = async (id: string) => (await db.query<any>(`select status from public.bookings where id = $1`, [id])).rows[0].status;
+
+  it('marking a no-show cuts the court time back to now, keeps the DP, emails a strike notice', async () => {
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const id = await insertBooking(a, `${F} - interval '30 minutes'`, `${F} + interval '60 minutes'`, 'needs_review', 'verified');
+    const r = await call(staff, 'review_booking', { p_booking: id, p_no_show: true });
+    expect(r).toMatchObject({ status: 'no_show', dp_status: 'forfeited' });
+    const blk = (await db.query<any>(`select status, upper(slot) = ${F} as cut from public.court_blocks where ref_id = $1`, [id])).rows[0];
+    expect(blk).toEqual({ status: 'active', cut: true }); // the played-out part stays, the rest is free
+    const busy = (await db.query<any>(`select count(*)::int n from public.court_blocks where court_id = $1 and status in ('held','active')
+      and slot && tstzrange(${F}, ${F} + interval '60 minutes')`, [C1])).rows[0].n;
+    expect(busy).toBe(0);
+    const n = (await db.query<any>(`select payload->>'strikes' s from public.notifications where booking_id = $1 and kind = 'no_show'`, [id])).rows[0];
+    expect(n.s).toBe('1');
+  });
+
+  it('the later bookings that day are released too, unless the desk says keep them', async () => {
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const first = await insertBooking(a, yAt('13:00'), yAt('14:00'), 'needs_review');
+    const second = await insertBooking(a, yAt('14:00'), yAt('15:00'), 'confirmed');
+    const r = await call(staff, 'review_booking', { p_booking: first, p_no_show: true });
+    expect(r.released_later).toBe(1);
+    const s = (await db.query<any>(`select status, (select status from public.court_blocks where ref_id = b.id) blk from public.bookings b where id = $1`, [second])).rows[0];
+    expect(s).toEqual({ status: 'cancelled', blk: 'released' });
+    expect((await call(a, 'me', {})).contact.strikes).toBe(1); // one strike, not two
+    const keep1 = await insertBooking(a, yAt('16:00'), yAt('17:00'), 'needs_review');
+    const keep2 = await insertBooking(a, yAt('17:00'), yAt('18:00'), 'confirmed');
+    expect((await call(staff, 'review_booking', { p_booking: keep1, p_no_show: true, p_release_later: false })).released_later).toBe(0);
+    expect(await st(keep2)).toBe('confirmed');
+  });
+
+  it('staff can also cancel a booking nobody turned up for', async () => {
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const id = await insertBooking(a, `${F} - interval '30 minutes'`, `${F} + interval '30 minutes'`, 'needs_review');
+    expect(await errOf(call(a, 'cancel_booking', { p_booking: id }))).toBe('cannot_cancel');
+    expect((await call(staff, 'cancel_booking', { p_booking: id })).status).toBe('cancelled');
+  });
+
+  it('a no-show nobody reviews is recorded automatically 12 h after it ends', async () => {
+    const a = await user('a@x.test'); const staff = await user('s@x.test', 'staff');
+    const old = await insertBooking(a, `now() - interval '14 hours'`, `now() - interval '13 hours'`, 'needs_review');
+    const recent = await insertBooking(a, `now() - interval '3 hours'`, `now() - interval '2 hours'`, 'needs_review');
+    await call(staff, 'desk_day', { p_club: CLUB, p_date: manilaDate(0) }); // sweeps
+    expect(await st(old)).toBe('no_show');
+    expect(await st(recent)).toBe('needs_review');
+    await db.query(`update public.clubs set config = config || '{"no_show_auto_hours": 0}'`);
+    await db.query(`update public.bookings set slot = tstzrange(now() - interval '30 hours', now() - interval '29 hours') where id = $1`, [recent]);
+    await call(staff, 'desk_day', { p_club: CLUB, p_date: manilaDate(0) });
+    expect(await st(recent)).toBe('needs_review'); // 0 = off
+  });
+});
+
+// a booking written straight into the table, for times the rules would not let a player hold
+async function insertBooking(who: Who, from: string, to: string, status: string, dp = 'none') {
+  const me = await call(who, 'me', {});
+  const r = await db.query<{ id: string }>(`insert into public.bookings (ref_code, club_id, contact_id, court_id, slot, status, price_cents, currency, client_request_id, dp_cents, dp_status)
+    values (upper(substr(md5(random()::text), 1, 6)), $1, $2, $3, tstzrange((${from}), (${to})), $4, 50000, 'PHP', gen_random_uuid(), $5, $6) returning id`,
+    [CLUB, me.contact.id, C1, status, dp === 'none' ? 0 : 25000, dp]);
+  await db.query(`insert into public.court_blocks (club_id, court_id, slot, kind, status, ref_id)
+    select club_id, court_id, slot, 'booking', 'active', id from public.bookings where id = $1`, [r.rows[0].id]);
+  return r.rows[0].id;
+}

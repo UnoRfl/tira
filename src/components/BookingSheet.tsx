@@ -3,10 +3,11 @@ import { api, deviceToken } from '../api';
 import { useApp } from '../ctx';
 import { errText, fmtDayLong, fmtTime, peso, useNow, uuid, type Availability, type Booking } from '../lib';
 import { isPrimePick, lengthsThatFit, type Pick } from './CourtGrid';
+import { DpPay } from './DpPay';
 import { BrandImg, Sheet, Spinner } from './Sheet';
 import { SignIn } from './SignIn';
 
-type Stage = 'pick' | 'verify' | 'confirm' | 'done';
+type Stage = 'pick' | 'verify' | 'confirm' | 'dp' | 'sent' | 'done';
 const LEN: Record<number, string> = { 60: '1 hour', 90: '1½ hours', 120: '2 hours' };
 
 export function BookingSheet({ av, pick, onClose, onChanged }: {
@@ -36,7 +37,7 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
   const left = booking?.hold_expires_at ? Math.max(0, Math.floor((new Date(booking.hold_expires_at).getTime() - now) / 1000)) : null;
 
   useEffect(() => {
-    if (left === 0 && (stage === 'confirm' || stage === 'verify') && booking) {
+    if (left === 0 && (stage === 'confirm' || stage === 'verify' || stage === 'dp') && booking) {
       setErr(errText({ code: 'hold_expired' }));
       setBooking(null); rid.current = uuid(); setStage('pick'); onChanged();
     }
@@ -85,7 +86,9 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
     setBusy(true); setErr('');
     try {
       const b = await api.rpc<Booking>('confirm_booking', { p_booking: booking.id });
-      setBookingRaw(b); setStage('done'); onChanged();
+      if (b.status === 'awaiting_dp') { setBooking(b); setStage('dp'); }
+      else { setBookingRaw(b); setStage('done'); }
+      onChanged();
     } catch (e) { if ((e as any).code === 'hold_expired') fail(e); else setErr(errText(e)); }
     finally { setBusy(false); }
   }
@@ -127,22 +130,28 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
     </div>
   );
 
-  const title = { pick: 'Book this court', verify: 'Verify your email', confirm: 'Confirm booking', done: 'You’re booked' }[stage];
+  const title = { pick: 'Book this court', verify: 'Verify your email', confirm: 'Confirm booking', dp: 'Pay the reservation fee', sent: 'Fee sent', done: 'You’re booked' }[stage];
+  const dpDue = booking?.dp_cents ?? 0;
+  const ticket = stage === 'done' || stage === 'sent';
 
   return (
     <Sheet onClose={close} title={title}>
       <div className="stack" style={{ gap: 18 }}>
-        {stage === 'done' && booking ? (
+        {ticket && booking ? (
           <>
-            <BrandImg name="success.png" className="success-art" />
+            {stage === 'done' && <BrandImg name="success.png" className="success-art" />}
+            {stage === 'sent' && <div className="note info"><span>The desk checks your fee, then emails you.</span></div>}
             <div className="ticket" aria-label={`Booking code ${booking.ref_code}`}>
-              <div className="stub"><small>Show this at the desk</small><div className="code">{booking.ref_code}</div></div>
+              <div className={`stub ${stage === 'sent' ? 'wait' : ''}`}><small>{stage === 'sent' ? 'Waiting for the desk' : 'Show this at the desk'}</small><div className="code">{booking.ref_code}</div></div>
               <div className="tear" />
               <div className="info">
                 <div><small>Court</small><b>{booking.court_name}</b></div>
                 <div><small>Date</small><b>{fmtDayLong(booking.start, club.timezone).split(',').slice(0, 2).join(',')}</b></div>
                 <div><small>Time</small><b>{fmtTime(booking.start, club.timezone)} – {fmtTime(booking.end, club.timezone)}</b></div>
-                <div><small>Pay at desk</small><b>{peso(booking.price_cents)}</b></div>
+                {booking.dp_cents ? <>
+                  <div><small>Fee paid</small><b>{peso(booking.dp_cents)}</b></div>
+                  <div><small>At desk</small><b>{peso(booking.price_cents - booking.dp_cents)}</b></div>
+                </> : <div><small>Pay at desk</small><b>{peso(booking.price_cents)}</b></div>}
               </div>
             </div>
             <div className="row">
@@ -181,11 +190,16 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
         {stage === 'confirm' && (
           <>
             {err && <div className="note err">{err}</div>}
+            {dpDue > 0 && <div className="note info"><span>{peso(dpDue)} reservation fee by GCash or Maya, taken off your total</span></div>}
             <button className="btn accent lg block" onClick={confirm} disabled={busy}>
-              {busy ? <Spinner /> : `Confirm · ${peso(booking?.price_cents ?? price)}`}
+              {busy ? <Spinner /> : dpDue > 0 ? `Pay ${peso(dpDue)} fee` : `Confirm · ${peso(booking?.price_cents ?? price)}`}
             </button>
-            <p className="muted tiny" style={{ textAlign: 'center' }}>Pay at the desk · free cancellation up to {club.cancel_cutoff_min / 60} h before</p>
+            {!dpDue && <p className="muted tiny" style={{ textAlign: 'center' }}>Pay at the desk · free cancellation up to {club.cancel_cutoff_min / 60} h before</p>}
           </>
+        )}
+
+        {stage === 'dp' && booking && (
+          <DpPay booking={booking} onDone={(b) => { setBookingRaw(b); setStage('sent'); onChanged(); }} />
         )}
       </div>
     </Sheet>

@@ -428,3 +428,16 @@ table.t tr:last-child td { border-bottom: 0; }
   .court-head { flex-wrap: wrap; gap: 2px 8px; padding: 9px 10px; font-size: .95rem; }
   .court-head small { margin-left: 0; flex-basis: 100%; }
 }
+
+/* down payment */
+.status.awaiting_dp { color: var(--honey-deep); }
+.dp-pay { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; padding: 16px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--clay-sm); }
+.dp-qr { width: 128px; height: 128px; border-radius: var(--r-md); object-fit: contain; background: #fff; display: block; }
+.dp-qr.empty { display: grid; place-items: center; background: var(--bg-deep); box-shadow: var(--press); color: var(--ink-3); font-weight: 900; letter-spacing: .2em; font-size: .8rem; }
+.dp-amt { font-family: var(--display); font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+.dp-num { all: unset; cursor: pointer; display: grid; gap: 1px; margin-top: 6px; font-family: var(--display); font-weight: 800; font-size: 1.05rem; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.dp-num small { font-family: inherit; font-size: .76rem; font-weight: 700; letter-spacing: 0; color: var(--ink-2); }
+.dp-num:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+.dp-ref { margin-top: 4px; font-family: var(--display); font-weight: 800; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.ticket .stub.wait { background: var(--honey); color: var(--honey-deep); }
+@media (max-width: 380px) { .dp-pay { grid-template-columns: 1fr; justify-items: center; text-align: center; } }

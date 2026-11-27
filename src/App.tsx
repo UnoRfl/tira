@@ -27,7 +27,7 @@ function Shell() {
   const [signIn, setSignIn] = useState(false);
   const staff = me?.role === 'staff' || me?.role === 'owner';
   const page = route.startsWith('/me') ? 'me' : route.startsWith('/desk') ? 'desk' : route.startsWith('/privacy') ? 'privacy' : route.startsWith('/help') ? 'help' : 'home';
-  useEffect(() => { document.title = ({ home: `${club.name} · ${t('Book a court')}`, me: `${t('My bookings')} · ${club.name}`, desk: `${t('Desk')} · ${club.name}`, privacy: `${t('Privacy')} · ${club.name}`, help: `${t('Help')} · ${club.name}` } as Record<string, string>)[page]; }, [page, club.name]);
+  useEffect(() => { document.title = ({ home: `${club.name} · ${t('Book a court')}`, me: `${t('My bookings')} · ${club.name}`, desk: `${t('Desk')} · ${club.name}`, privacy: `${t('Privacy')} · ${club.name}`, help: `${t('Help & FAQ')} · ${club.name}` } as Record<string, string>)[page]; }, [page, club.name]);
 
   return (
     <>
@@ -45,7 +45,7 @@ function Shell() {
             <a href="#/" aria-current={page === 'home' ? 'page' : undefined}>{t('Book')}</a>
             <a href="#/me" aria-current={page === 'me' ? 'page' : undefined}>{t('My bookings')}</a>
             {staff && <a href="#/desk" aria-current={page === 'desk' ? 'page' : undefined}>{t('Desk')}</a>}
-            <a href="#/help" aria-current={page === 'help' ? 'page' : undefined}>{t('Help')}</a>
+            <a href="#/help" aria-current={page === 'help' ? 'page' : undefined}>{t('Help & FAQ')}</a>
           </nav>
           <button className="btn sm ghost lang" onClick={() => setLang(lang === 'tl' ? 'en' : 'tl')}
             aria-label={lang === 'tl' ? 'Switch to English' : 'Lumipat sa Tagalog'}>{lang === 'tl' ? 'EN' : 'TL'}</button>
@@ -66,7 +66,7 @@ function Shell() {
       <footer>
         <div className="wrap spread">
           <span className="row" style={{ gap: 14 }}><Wordmark name={club.name} small /><span>© {new Date().getFullYear()}</span>{club.address && <span className="tiny">{club.address}</span>}</span>
-          <span className="row" style={{ gap: 18 }}><a href="#/help">{t('Help')}</a><a href="#/privacy">{t('Privacy')}</a>{api.mode === 'demo' && !staff && <span className="tiny">{t('Desk demo')}: desk@club.test</span>}</span>
+          <span className="row" style={{ gap: 18 }}><a href="#/help">{t('Help & FAQ')}</a><a href="#/privacy">{t('Privacy')}</a>{api.mode === 'demo' && !staff && <span className="tiny">{t('Desk demo')}: desk@club.test</span>}</span>
         </div>
       </footer>
       {signIn && <Sheet onClose={() => setSignIn(false)} title={t('Sign in')}><SignIn onDone={() => setSignIn(false)} /></Sheet>}

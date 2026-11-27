@@ -112,6 +112,7 @@ export const TL_MORE: Record<string, string> = {
 
   // help
   'Help': 'Tulong',
+  'Help & FAQ': 'Tulong at FAQ',
   'How do I book?': 'Paano mag-book?',
   'Tap an open slot, type the code we email you, then show your booking code at the desk.': 'Pumili ng bakanteng slot, i-type ang code na i-e-email namin, tapos ipakita ang booking code sa desk.',
   'How far ahead can I book?': 'Gaano kaaga puwedeng mag-book?',

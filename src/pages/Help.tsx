@@ -25,7 +25,7 @@ export function Help() {
   ];
   return (
     <section className="wrap section stack" style={{ maxWidth: 820, gap: 28 }}>
-      <h2 className="tx-grid">{t('Help')}</h2>
+      <h2 className="tx-grid">{t('Help & FAQ')}</h2>
       <div className="faq">
         {qa.map(([q, a], i) => (
           <details key={i} className="faq-item">

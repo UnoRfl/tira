@@ -67,7 +67,7 @@ export function ClubMap({ mapsUrl, label }: { mapsUrl: string; label: string }) 
   const up = (e: React.PointerEvent) => { ptrs.current.delete(e.pointerId); if (ptrs.current.size < 2) pinch.current = 0; };
 
   return (
-    <div ref={box} className="club-map br" role="img" aria-label={t('Map of {place}', { place: label })}
+    <div ref={box} className="club-map" role="img" aria-label={t('Map of {place}', { place: label })}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => zoom(1)}
       onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1); } }}>
       <div className="cm-tiles" aria-hidden>

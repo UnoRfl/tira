@@ -18,6 +18,7 @@ const FIX9 = read('../supabase/migrations/20261128000009_down_payment.sql');
 const FIX10 = read('../supabase/migrations/20261128000010_owner_answers.sql');
 const FIX12 = read('../supabase/migrations/20261128000012_history_reasons_promo.sql');
 const FIX13 = read('../supabase/migrations/20261203000013_money_signin_merge.sql');
+const FIX14 = read('../supabase/migrations/20261203000014_growth.sql');
 const CLUB_SET = read('../src/db/club-settings.sql');
 const SEED = read('../supabase/seed.sql');
 
@@ -87,6 +88,7 @@ beforeEach(async () => {
   await db.exec(FIX10);
   await db.exec(FIX12);
   await db.exec(FIX13);
+  await db.exec(FIX14);
   await db.exec(SEED);
 });
 
@@ -812,5 +814,43 @@ describe('money, merging (000013)', () => {
     expect(m.moved).toBe(1);
     expect((await call(b, 'me', {})).contact.id).toBe(ca.id);
     expect((await call(b, 'my_bookings', {})).length).toBe(2);
+  });
+});
+
+describe('growth (000014)', () => {
+  it('owners see players, retention and the booking funnel; staff cannot', async () => {
+    const owner = await user('boss4@x.test', 'owner');
+    const desk = await user('desk4@x.test', 'staff');
+    const a = await user('ga@x.test'); const b = await user('gb@x.test');
+    const cid = async (w: Who) => (await db.query<{ c: string }>(`select contact_id c from public.profiles where id = $1`, [w!.sub])).rows[0].c;
+    const [ca, cb] = [await cid(a), await cid(b)];
+    // a: first game 70 days ago, again 50 days ago (back within 30) and 5 days ago; b: one game 5 days ago; plus a no-show + a cancel
+    let n = 0;
+    const game = async (c: string, daysAgo: number, status: string, created = 2) => db.query(
+      `insert into public.bookings (ref_code, club_id, contact_id, court_id, slot, status, price_cents, currency, client_request_id, source, created_at)
+       values ($1, $2, $3, $4, tstzrange(now() - make_interval(days => $5), now() - make_interval(days => $5) + interval '1 hour'), $6, 50000, 'PHP', gen_random_uuid(), 'online',
+               now() - make_interval(days => $5) - make_interval(days => $7))`,
+      ['G' + ++n, CLUB, c, C1, daysAgo, status, created]);
+    await game(ca, 70, 'completed'); await game(ca, 50, 'completed'); await game(ca, 5, 'completed');
+    await game(cb, 5, 'completed', 0); await game(cb, 3, 'no_show'); await game(cb, 2, 'cancelled', 8);
+    const from = manilaDate(-90), to = manilaDate(0);
+    expect(await errOf(call(desk, 'growth_overview', { p_club: CLUB, p_from: from, p_to: to }))).toBe('owner_only');
+    const g = await call(owner, 'growth_overview', { p_club: CLUB, p_from: from, p_to: to });
+    expect(g.months.length).toBe(12);
+    expect(g.players.active).toBe(2);
+    expect(g.players.repeat).toBe(1);
+    expect(g.players.new).toBe(2);
+    expect(g.players.back30_base).toBe(1);
+    expect(g.players.back30).toBe(1);
+    expect(g.players.lifetime_games).toBe(4);
+    expect(g.range.started).toBe(6);
+    expect(g.range.played).toBe(4);
+    expect(g.range.no_show).toBe(1);
+    expect(g.range.cancelled).toBe(1);
+    expect(g.range.lead.d7).toBe(1);
+    const sumMonths = (k: string) => g.months.reduce((s: number, m: any) => s + m[k], 0);
+    expect(sumMonths('games')).toBe(4);
+    expect(sumMonths('new_players')).toBe(2);
+    expect(sumMonths('no_shows')).toBe(1);
   });
 });

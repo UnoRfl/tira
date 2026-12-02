@@ -3,11 +3,12 @@ import { api } from '../api';
 import type { Cmd } from '../components/DeskSearch';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
+import { GrowthView } from './Growth';
 import { LOCALE, t } from '../i18n';
 import { downloadCSV, errText, fmtDay, fmtTime, localDate, peso, useLoad } from '../lib';
 
-export type MoneyView = 'overview' | 'ledger' | 'close' | 'expenses' | 'equipment';
-const VIEWS: Record<MoneyView, string> = { overview: 'Overview', ledger: 'Ledger', close: 'Daily close', expenses: 'Expenses', equipment: 'Equipment' };
+export type MoneyView = 'overview' | 'growth' | 'ledger' | 'close' | 'expenses' | 'equipment';
+const VIEWS: Record<MoneyView, string> = { overview: 'Overview', growth: 'Growth', ledger: 'Ledger', close: 'Daily close', expenses: 'Expenses', equipment: 'Equipment' };
 const CATS = ['equipment', 'repairs', 'utilities', 'staff', 'rent', 'supplies', 'marketing', 'fees', 'other'] as const;
 const CAT_LABEL: Record<string, string> = { equipment: 'Equipment', repairs: 'Repairs', utilities: 'Utilities', staff: 'Staff pay', rent: 'Rent', supplies: 'Supplies',
   marketing: 'Marketing', fees: 'Bank + app fees', other: 'Other', refunds: 'Refunds' };
@@ -78,6 +79,7 @@ export function Money({ view, setView, cmd }: { view: MoneyView; setView: (v: Mo
         </div>
       )}
       {view === 'overview' && <OverviewView from={range[0]} to={range[1]} />}
+      {view === 'growth' && <GrowthView from={range[0]} to={range[1]} />}
       {view === 'ledger' && <Ledger from={range[0]} to={range[1]} />}
       {view === 'close' && <DailyClose />}
       {view === 'expenses' && <Expenses from={range[0]} to={range[1]} cmd={cmd} />}

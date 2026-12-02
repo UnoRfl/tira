@@ -45,6 +45,7 @@ export function DeskSearch({ tabs, owner, onRun }: { tabs: Tab[]; owner: boolean
     );
     if (owner) items.push(
       { label: t('Overview'), group: money, words: 'money profit summary dashboard', cmd: { k: 'tab', tab: 'money', money: 'overview' } },
+      { label: t('Growth'), group: money, words: 'growth players retention occupancy investors traction cohorts no-shows', cmd: { k: 'tab', tab: 'money', money: 'growth' } },
       { label: t('Ledger'), group: money, words: 'money every peso transactions payments in out', cmd: { k: 'tab', tab: 'money', money: 'ledger' } },
       { label: t('Daily close'), group: money, words: 'money cash drawer count till end of day', cmd: { k: 'tab', tab: 'money', money: 'close' } },
       { label: t('Expenses'), group: money, words: 'money costs bills spending', cmd: { k: 'tab', tab: 'money', money: 'expenses' } },

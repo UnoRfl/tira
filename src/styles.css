@@ -681,3 +681,6 @@ textarea.input.prose { font-family: var(--body); font-size: .95rem; min-height: 
   .hbar { grid-template-columns: minmax(60px, 34%) 1fr auto; }
   .seg button { padding: 0 9px; font-size: .68rem; }
 }
+
+/* growth: retention cells shade by share */
+.cohort td[style] { background: color-mix(in oklab, var(--volt) calc(var(--a) * 70%), transparent); }

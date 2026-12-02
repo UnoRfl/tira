@@ -79,4 +79,15 @@ export const TL_MONEY: Record<string, string> = {
   'Edit equipment': 'I-edit ang kagamitan', 'Add equipment': 'Magdagdag ng kagamitan', 'Item': 'Gamit', 'Net, paddles, ball machine…': 'Net, paddle, ball machine…',
   'Qty': 'Dami', 'Total cost': 'Kabuuang halaga', 'Bought': 'Binili', 'Lasts about': 'Tatagal nang mga',
   '{n} months': '{n} buwan', '{n} year': '{n} taon', '{n} years': '{n} taon', 'Wear / month': 'Pagkaluma / buwan', 'Saved': 'Na-save',
+  // growth (000014)
+  'Growth': 'Paglago', 'players': 'manlalaro', 'new players': 'bagong manlalaro', 'played 2+ times': 'naglaro nang 2+ beses',
+  'back within 30 days': 'bumalik sa loob ng 30 araw', 'courts used this month': 'gamit na court ngayong buwan',
+  'players all time': 'lahat ng manlalaro', 'games all time': 'lahat ng laro', 'Courts used by month': 'Gamit na court kada buwan',
+  '{n} h played': '{n} oras nilaro', 'Players by month': 'Manlalaro kada buwan', '{a} new, {b} returning': '{a} bago, {b} bumalik',
+  'Booked online by month': 'Naka-book online kada buwan', 'Who comes back': 'Sino ang bumabalik', 'First game': 'Unang laro',
+  'Players': 'Manlalaro', '+1 month': '+1 buwan', '+2 months': '+2 buwan', '+3 months': '+3 buwan',
+  'Online bookings': 'Booking online', 'Started': 'Sinimulan', 'Confirmed': 'Kumpirmado', 'Played': 'Nilaro', 'Cancelled': 'Kinansela',
+  'No-show': 'Hindi sumipot', 'Left unfinished': 'Hindi tinapos', 'Booked how far ahead': 'Gaano kaaga nag-book',
+  'Same day': 'Parehong araw', '1–2 days': '1–2 araw', '3–6 days': '3–6 araw', '7+ days': '7+ araw',
+  'No-shows and cancels by month': 'Hindi sumipot at kinansela kada buwan', 'Month': 'Buwan', 'Bookings': 'Booking', 'Sign-ups': 'Nag-sign up',
 };

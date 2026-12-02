@@ -56,7 +56,7 @@ Tira ships its own dark theme (`prefers-color-scheme: dark` at the end of `style
 - Sheets render through a portal (`Sheet.tsx`), so they cover the screen and scroll on every page.
 - `html { scrollbar-gutter: stable }` stops tabs and sheets from shifting the page sideways. Keep it.
 - The footer sits at the bottom of short pages (`#root` is a flex column). Phone layout overrides go at the **end** of `styles.css`.
-- Design for every width: phone (bottom nav bar), tablet, laptop timeline (≥980px), wide desk (minimap labels ≥1320px).
+- Design for every width: phone (bottom nav bar), tablet, laptop timeline (≥980px), wide desk.
 
 ## Map
 
@@ -65,3 +65,16 @@ The address card carries a small map (`ClubMap.tsx`): OpenStreetMap tiles, toned
 ## Art
 
 Logos and illustrations are AI-generated images in `public/brand` (prompts in `BRAND-PROMPTS.md`), never drawn in CSS.
+
+## Desk (staff side) — 2026-12-03
+
+- No cursor grid glow and no minimap on the desk. Glow stays on the public hero and booking board only.
+- KPI numbers are plain ink (no gradient text); line-height .94 so digits never clip.
+- "Go to…" search top-right of the desk heading: sections, actions, booking codes, people. Grey inline autofill (Tab / → accepts), ↑ ↓ + Enter, Ctrl/⌘ K or `/` to focus. New desk sections or actions get an entry in `DeskSearch.tsx`.
+- Taking money always asks "Paid how?" (Cash, GCash, Maya, Bank, Card) so the Money tab knows the method.
+- Money tab is owners only (`role = 'owner'`). Charts: volt → green gradient for money in, hatched ink for money out, heatmap = one hue (volt opacity). Every mark has a hover title; the Ledger is the table view.
+
+## Sign-in
+
+- Players: email → 6-digit code. Recent emails on the device are one-tap rows; a Google button shows only when Google is on in Supabase Auth → Providers. Agreeing is "By continuing you agree to the privacy notice" (no tick box). Name + mobile are asked inside the booking sheet at confirm time, not at sign-in.
+- Staff: separate sign-in on `#/desk` — email + password, or a code for an existing account only (no sign-ups). Players who reach the desk get "Sign out and use a staff account".

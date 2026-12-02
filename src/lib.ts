@@ -91,6 +91,15 @@ const ERR: Record<string, string> = {
   nothing_to_refund: 'Already settled.',
   promo_empty: 'Add a subject and a message.',
   promo_too_soon: 'A promo just went out. Wait 10 minutes.',
+  details_required: 'Add your name and mobile number.',
+  owner_only: 'Owners only.',
+  bad_method: 'Pick how they paid.',
+  amount_bad: 'Enter an amount.',
+  same_person: 'That’s the same person.',
+  not_staff_account: 'Not a staff account.',
+  bad_password: 'Wrong email or password.',
+  no_account: 'No account with that email.',
+  weak_password: 'Use at least 8 characters.',
 };
 export const errText = (e: any) => (ERR[e?.code] ? t(ERR[e.code]) : t(navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.'));
 

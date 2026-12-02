@@ -13,7 +13,13 @@ export interface Backend {
   mode: 'demo' | 'live';
   rpc<T = any>(fn: string, args?: Record<string, unknown>): Promise<T>;
   session(): Session;
-  sendCode(email: string): Promise<{ demoCode?: string }>;
+  /** create: false = existing accounts only (staff sign-in) */
+  sendCode(email: string, create?: boolean): Promise<{ demoCode?: string }>;
+  signInPassword(email: string, password: string): Promise<void>;
+  setPassword(password: string): Promise<void>;
+  /** quick sign-in providers turned on for this project (Supabase Auth → Providers) */
+  providers(): Promise<{ google: boolean }>;
+  signInGoogle(): Promise<void>;
   verifyCode(email: string, code: string): Promise<void>;
   signOut(): Promise<void>;
   reset?(): Promise<void>;
@@ -43,6 +49,8 @@ export function deviceToken(): string {
   }
 }
 
+const sha = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tira:' + s))), (b) => b.toString(16).padStart(2, '0')).join('');
+
 // ───────────── demo backend (PGlite) ─────────────
 
 function demoBackend(): Backend {
@@ -53,7 +61,7 @@ function demoBackend(): Backend {
   try { sess = JSON.parse(localStorage.getItem('demo_session') || 'null'); } catch { /* none */ }
 
   async function open(fresh = false): Promise<PGlite> {
-    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, fix12, seed, demo, demoDp, clubSet] = await Promise.all([
+    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, fix12, fix13, seed, demo, demoDp, clubSet, demoMoney] = await Promise.all([
       import('@electric-sql/pglite'),
       import('@electric-sql/pglite/contrib/btree_gist'),
       import('./db/shim.sql?raw'),
@@ -65,10 +73,12 @@ function demoBackend(): Backend {
       import('../supabase/migrations/20261128000009_down_payment.sql?raw'),
       import('../supabase/migrations/20261128000010_owner_answers.sql?raw'),
       import('../supabase/migrations/20261128000012_history_reasons_promo.sql?raw'),
+      import('../supabase/migrations/20261203000013_money_signin_merge.sql?raw'),
       import('../supabase/seed.sql?raw'),
       import('./db/demo-seed.sql?raw'),
       import('./db/demo-dp.sql?raw'),
       import('./db/club-settings.sql?raw'),
+      import('./db/demo-money.sql?raw'),
     ]);
     const name = 'idb://court-booking-demo';
     if (fresh) await new Promise((r) => { const q = indexedDB.deleteDatabase('/pglite/court-booking-demo'); q.onsuccess = q.onerror = q.onblocked = r; });
@@ -93,8 +103,10 @@ function demoBackend(): Backend {
     await db.exec(fix9.default);
     await db.exec(fix10.default);
     await db.exec(fix12.default);
+    await db.exec(fix13.default);
     await db.exec(demoDp.default);
     await db.exec(clubSet.default);
+    await db.exec(demoMoney.default);
     return db;
   }
   const db = () => (dbp ??= open());
@@ -124,7 +136,11 @@ function demoBackend(): Backend {
       const sql = `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')}) as r`;
       return run((d) => asUser<any>(d, sql, names.map((n) => args[n]))).catch((e) => { throw normalize(e); });
     },
-    async sendCode(email) {
+    async sendCode(email, create = true) {
+      if (!create) {
+        const ok = await run(async (d) => { await d.exec('reset role'); return (await d.query(`select 1 from auth.users where email = $1`, [email.toLowerCase().trim()])).rows.length > 0; });
+        if (!ok) throw new ApiError('no_account');
+      }
       const code = String(Math.floor(100000 + Math.random() * 900000));
       codes.set(email.toLowerCase(), code);
       await new Promise((r) => setTimeout(r, 400));
@@ -144,6 +160,22 @@ function demoBackend(): Backend {
       localStorage.setItem('demo_session', JSON.stringify(sess));
       emitAuth();
     },
+    async signInPassword(email, password) {
+      const em = email.toLowerCase().trim();
+      const pw: Record<string, string> = JSON.parse(localStorage.getItem('demo_pw') || '{}');
+      if (!pw[em] || pw[em] !== await sha(password)) throw new ApiError('bad_password');
+      const sub = await run(async (d) => { await d.exec('reset role'); return (await d.query<{ id: string }>(`select id from auth.users where email = $1`, [em])).rows[0]?.id; });
+      if (!sub) throw new ApiError('bad_password');
+      sess = { email: em, sub }; localStorage.setItem('demo_session', JSON.stringify(sess)); emitAuth();
+    },
+    async setPassword(password) {
+      if (!sess) throw new ApiError('sign_in_required');
+      if (password.length < 8) throw new ApiError('weak_password');
+      const pw: Record<string, string> = JSON.parse(localStorage.getItem('demo_pw') || '{}');
+      pw[sess.email] = await sha(password); localStorage.setItem('demo_pw', JSON.stringify(pw));
+    },
+    async providers() { return { google: false }; },
+    async signInGoogle() { throw new ApiError('error'); },
     async signOut() { sess = null; localStorage.removeItem('demo_session'); emitAuth(); },
     async reset() {
       sess = null; localStorage.removeItem('demo_session');
@@ -179,18 +211,42 @@ function liveBackend(url: string, key: string): Backend {
       if (error) throw normalize(error);
       return data;
     },
-    async sendCode(email) {
+    async sendCode(email, create = true) {
       const c = await clientP;
       const { error } = await c.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true, emailRedirectTo: location.origin + import.meta.env.BASE_URL },
+        options: { shouldCreateUser: create, emailRedirectTo: location.origin + import.meta.env.BASE_URL },
       });
       if (error) {
         const m = (error.message || '').toLowerCase();
         throw new ApiError(error.status === 429 || m.includes('rate') ? 'slow_down'
+          : !create && (m.includes('signups not allowed') || m.includes('not found')) ? 'no_account'
           : m.includes('not authorized') || m.includes('not allowed') ? 'email_not_allowed' : 'send_failed', error.message);
       }
       return {};
+    },
+    async signInPassword(email, password) {
+      const c = await clientP;
+      const { error } = await c.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw new ApiError(error.status === 429 ? 'slow_down' : 'bad_password');
+    },
+    async setPassword(password) {
+      if (password.length < 8) throw new ApiError('weak_password');
+      const c = await clientP;
+      const { error } = await c.auth.updateUser({ password });
+      if (error) throw new ApiError(/weak|short|characters/i.test(error.message) ? 'weak_password' : 'error', error.message);
+    },
+    async providers() {
+      try {
+        const r = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
+        const j = await r.json();
+        return { google: !!j?.external?.google };
+      } catch { return { google: false }; }
+    },
+    async signInGoogle() {
+      const c = await clientP;
+      const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + import.meta.env.BASE_URL } });
+      if (error) throw new ApiError('error', error.message);
     },
     async verifyCode(email, code) {
       const c = await clientP;

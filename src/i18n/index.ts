@@ -3,6 +3,7 @@
 import { TL } from './tl';
 import { TL_DESK } from './tl-desk';
 import { TL_MORE } from './tl-more';
+import { TL_MONEY } from './tl-money';
 
 export type Lang = 'en' | 'tl';
 export const lang: Lang = (() => {
@@ -17,7 +18,7 @@ export function setLang(l: Lang) {
   location.reload();
 }
 
-const DICT: Record<string, string> = { ...TL, ...TL_DESK, ...TL_MORE };
+const DICT: Record<string, string> = { ...TL, ...TL_DESK, ...TL_MORE, ...TL_MONEY };
 const missing = new Set<string>();
 
 export function t(en: string, vars?: Record<string, string | number>): string {

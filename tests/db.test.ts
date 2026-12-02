@@ -17,6 +17,7 @@ const FIX8 = read('../supabase/migrations/20261120000008_guest_ip_mobile_nat.sql
 const FIX9 = read('../supabase/migrations/20261128000009_down_payment.sql');
 const FIX10 = read('../supabase/migrations/20261128000010_owner_answers.sql');
 const FIX12 = read('../supabase/migrations/20261128000012_history_reasons_promo.sql');
+const FIX13 = read('../supabase/migrations/20261203000013_money_signin_merge.sql');
 const CLUB_SET = read('../src/db/club-settings.sql');
 const SEED = read('../supabase/seed.sql');
 
@@ -85,6 +86,7 @@ beforeEach(async () => {
   await db.exec(FIX9);
   await db.exec(FIX10);
   await db.exec(FIX12);
+  await db.exec(FIX13);
   await db.exec(SEED);
 });
 
@@ -679,14 +681,18 @@ describe('owner answers (2026-11-28)', () => {
     return { sub, email };
   };
 
-  it('sign-up needs a name and a real PH mobile number, stored as 09XXXXXXXXX', async () => {
+  it('sign-in needs only the email; name + PH mobile are asked before a booking is confirmed', async () => {
     const u = await newUser('p@x.test');
-    expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: ' ', p_phone: '09171234567', p_consent: true }))).toBe('name_required');
-    expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_consent: true }))).toBe('phone_required');
+    const me0 = await call(u, 'ensure_profile', { p_club: CLUB, p_name: '', p_consent: true });
+    expect(me0.profile).toBe(true);
+    expect(me0.contact.needs_details).toBe(true);
+    const h = await call(u, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    expect(await errOf(call(u, 'confirm_booking', { p_booking: h.id }))).toBe('details_required');
     expect(await errOf(call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_phone: '12345', p_consent: true }))).toBe('phone_bad');
     const me = await call(u, 'ensure_profile', { p_club: CLUB, p_name: 'Pia', p_phone: '+63 917 123 4567', p_consent: true });
     expect(me.contact.phone).toBe('09171234567');
     expect(me.contact.needs_details).toBe(false);
+    expect((await call(u, 'confirm_booking', { p_booking: h.id })).status).toBe('confirmed');
   });
 
   it('an older account without a phone is asked for one, and can add it', async () => {
@@ -757,5 +763,54 @@ describe('history, reasons, promos (000012)', () => {
     const rows = (await db.query<{ contact_id: string }>(`select contact_id from public.notifications where kind = 'promo'`)).rows;
     expect(rows.length).toBe(1);
     void b;
+  });
+});
+
+describe('money, merging (000013)', () => {
+  it('owners see money in by court/method; staff cannot; expenses and gear count as money out', async () => {
+    const owner = await user('boss@x.test', 'owner');
+    const desk = await user('desk2@x.test', 'staff');
+    const p = await user('pay@x.test');
+    const today = manilaDate(0);
+    const w = await call(desk, 'walk_in', { p_court: C2, p_start: at(TOMORROW, '11:00'), p_minutes: 60, p_name: 'Walk', p_phone: '', p_email: '', p_client_request_id: randomUUID() });
+    await call(desk, 'check_in', { p_booking: w.id, p_paid: true, p_method: 'gcash' });
+    expect(await errOf(call(desk, 'check_in', { p_booking: w.id, p_paid: true, p_method: 'crypto' }))).toBe('bad_method');
+    expect(await errOf(call(desk, 'finance_overview', { p_club: CLUB, p_from: today, p_to: today }))).toBe('owner_only');
+    expect(await errOf(call(p, 'save_expense', { p_club: CLUB, p_spent_on: today, p_category: 'supplies', p_label: 'Balls', p_amount_cents: 120000 }))).toBe('owner_only');
+    await call(owner, 'save_expense', { p_club: CLUB, p_spent_on: today, p_category: 'supplies', p_label: 'Balls', p_amount_cents: 120000 });
+    await call(owner, 'save_equipment', { p_club: CLUB, p_id: null, p_name: 'Net', p_qty: 2, p_cost_cents: 2400000, p_bought_on: today, p_life_months: 24 });
+    const f = await call(owner, 'finance_overview', { p_club: CLUB, p_from: today, p_to: today });
+    expect(f.totals.in).toBe(w.price_cents);
+    expect(f.totals.expenses).toBe(120000);
+    expect(f.totals.equipment).toBe(2400000);
+    expect(f.totals.net).toBe(w.price_cents - 120000 - 2400000);
+    expect(f.by_method).toEqual([{ method: 'gcash', cents: w.price_cents }]);
+    expect(f.by_court[0].court).toBe('Court 2');
+    expect(f.gear.monthly).toBe(100000);
+    expect(f.months.length).toBe(24);
+    const led = await call(owner, 'money_ledger', { p_club: CLUB, p_from: today, p_to: today });
+    expect(led.map((x: any) => x.kind).sort()).toEqual(['court', 'equipment', 'expense']);
+    const dc = await call(owner, 'daily_close_report', { p_club: CLUB, p_day: today });
+    expect(dc.expected_cash).toBe(-120000);
+    const r = await call(owner, 'record_daily_close', { p_club: CLUB, p_day: today, p_counted_cents: 0, p_note: '' });
+    expect(r.expected).toBe(-120000);
+  });
+
+  it('two accounts with one phone show as same_phone and merge into one person', async () => {
+    const desk = await user('desk3@x.test', 'staff');
+    const a = await user('jr1@x.test');
+    const b = await user('jr2@x.test');
+    const ha = await call(a, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    await call(a, 'confirm_booking', { p_booking: ha.id });
+    const hb = await call(b, 'hold_slot', { p_court: C2, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    await call(b, 'confirm_booking', { p_booking: hb.id });
+    const list = await call(desk, 'search_contacts', { p_club: CLUB, p_q: 'jr' });
+    const ca = list.find((x: any) => x.email === 'jr1@x.test'), cb = list.find((x: any) => x.email === 'jr2@x.test');
+    expect(ca.same_phone).toContain(cb.id);
+    expect(await errOf(call(a, 'merge_contacts', { p_keep: ca.id, p_drop: cb.id }))).toBe('staff_only');
+    const m = await call(desk, 'merge_contacts', { p_keep: ca.id, p_drop: cb.id });
+    expect(m.moved).toBe(1);
+    expect((await call(b, 'me', {})).contact.id).toBe(ca.id);
+    expect((await call(b, 'my_bookings', {})).length).toBe(2);
   });
 });

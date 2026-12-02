@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react';
-import { glowMove } from '../components/Rally';
-import { Minimap } from '../components/Minimap';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { SetPassword, SignIn } from '../components/SignIn';
+import { DeskSearch, type Cmd } from '../components/DeskSearch';
+import { Money, type MoneyView } from './Money';
 import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
@@ -11,34 +12,47 @@ import {
 } from '../lib';
 
 type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[]; dp_queue?: Booking[]; refunds?: Booking[] };
-type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'history' | 'report';
-const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', history: 'History', report: 'Report' };
+export type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'history' | 'report' | 'money';
+export const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', history: 'History', report: 'Report', money: 'Money' };
+const METHODS = ['cash', 'gcash', 'maya', 'bank', 'card'] as const;
+export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', bank: 'Bank', card: 'Card', other: 'Other' };
 const toCollect = (b: Booking) => b.price_cents - (b.dp_status === 'verified' ? b.dp_cents ?? 0 : 0);
 
 export function Desk() {
   const { me, club } = useApp();
   const [tab, setTab] = useState<Tab>('board');
+  const [moneyView, setMoneyView] = useState<MoneyView>('overview');
+  const [cmd, setCmd] = useState<Cmd | null>(null);
+  const [pw, setPw] = useState(false);
   const [date, setDate] = useState(localDate(0, club.timezone));
   const isStaff = me?.role === 'staff' || me?.role === 'owner';
+  const isOwner = me?.role === 'owner';
   const day = useLoad(() => (isStaff ? api.rpc<Day>('desk_day', { p_club: club.id, p_date: date }) : Promise.resolve(null as unknown as Day)), [date, club.id, isStaff]);
   const quiet = useCallback(() => { if (isStaff) day.reload(true); }, [day.reload, isStaff]);
   usePoll(quiet, 20000);
 
-  if (!isStaff) {
-    return <section className="wrap section page-dark"><div className="card br"><Empty title={t('Staff only')}>{t('Sign in with a desk account.')}</Empty></div></section>;
-  }
+  if (!isStaff) return <StaffGate />;
 
   const review = day.data?.needs_review.length ?? 0;
   const dpCount = (day.data?.dp_queue?.filter((b) => b.dp_status === 'submitted').length ?? 0) + (day.data?.refunds?.length ?? 0);
   const showDp = !!club.dp?.enabled || !!day.data?.dp_queue?.length || !!day.data?.refunds?.length;
+  const tabs = (Object.keys(TABS) as Tab[]).filter((k) => (k !== 'dp' || showDp) && (k !== 'money' || isOwner));
+  const run = (c: Cmd) => {
+    if (c.tab) setTab(c.tab);
+    if (c.money) setMoneyView(c.money);
+    if (c.k === 'password') { setPw(true); return; }
+    if (c.k === 'signout') { api.signOut(); return; }
+    setCmd({ ...c, n: Date.now() });
+  };
   return (
-    <section className="wrap section stack page-dark glow-host" style={{ gap: 22 }} onMouseMove={glowMove}>
-      <span className="glow" aria-hidden />
-      <Minimap />
-      <div className="stack" style={{ gap: 18 }} data-mm={t('Front desk')}>
-        <h2 className="tx-speed" style={{ fontSize: 'clamp(3.2rem, 8vw, 6rem)' }}>{t('Front desk')}</h2>
+    <section className="wrap section stack page-dark desk" style={{ gap: 22 }}>
+      <div className="stack" style={{ gap: 18 }}>
+        <div className="desk-head">
+          <h2 className="tx-speed" style={{ fontSize: 'clamp(3.2rem, 8vw, 6rem)' }}>{t('Front desk')}</h2>
+          <DeskSearch tabs={tabs} owner={isOwner} onRun={run} />
+        </div>
         <div className="tabs" role="tablist">
-          {(Object.keys(TABS) as Tab[]).filter((k) => k !== 'dp' || showDp).map((k) => (
+          {tabs.map((k) => (
             <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>
               {t(TABS[k])}{k === 'review' && review > 0 && <span className="count">{review}</span>}
               {k === 'dp' && dpCount > 0 && <span className="count">{dpCount}</span>}
@@ -46,25 +60,55 @@ export function Desk() {
           ))}
         </div>
       </div>
-      {tab === 'board' && <Board date={date} setDate={setDate} day={day} />}
+      {tab === 'board' && <Board date={date} setDate={setDate} day={day} cmd={cmd} />}
       {tab === 'dp' && <DpDesk day={day} />}
       {tab === 'review' && <Review day={day} />}
-      {tab === 'members' && <Members />}
+      {tab === 'members' && <Members cmd={cmd} />}
       {tab === 'block' && <Block onDone={() => day.reload(true)} />}
       {tab === 'history' && <History />}
-      {tab === 'report' && <Report />}
+      {tab === 'report' && <Report cmd={cmd} />}
+      {tab === 'money' && isOwner && <Money view={moneyView} setView={setMoneyView} cmd={cmd} />}
+      {pw && <Sheet onClose={() => setPw(false)} title={t('Desk password')}><SetPassword onDone={() => setPw(false)} /></Sheet>}
     </section>
   );
 }
 
-function Board({ date, setDate, day }: { date: string; setDate: (d: string) => void; day: ReturnType<typeof useLoad<Day>> }) {
+/** Separate staff sign-in: email + password (or a code for an existing account). Players signed in get a way out. */
+function StaffGate() {
+  const { me } = useApp();
+  const player = !!me?.profile;
+  return (
+    <section className="wrap section page-dark">
+      <div className="card br stack staff-gate" style={{ gap: 18 }}>
+        <h2 className="tx-speed" style={{ fontSize: 'clamp(2.4rem, 6vw, 3.6rem)' }}>{t('Staff sign in')}</h2>
+        {player ? (
+          <div className="stack" style={{ gap: 14 }}>
+            <div className="note warn"><span>{t('{email} is a player account.', { email: me?.contact?.email ?? '' })}</span></div>
+            <button className="btn primary lg block" onClick={() => api.signOut()}>{t('Sign out and use a staff account')}</button>
+          </div>
+        ) : <SignIn staff onDone={() => undefined} />}
+      </div>
+    </section>
+  );
+}
+
+function Board({ date, setDate, day, cmd }: { date: string; setDate: (d: string) => void; day: ReturnType<typeof useLoad<Day>>; cmd: Cmd | null }) {
   const { club, toast, ask } = useApp();
   const [ref, setRef] = useState('');
   const [found, setFound] = useState<Booking | null>(null);
   const [walkIn, setWalkIn] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [moving, setMoving] = useState<Booking | null>(null);
+  const [paying, setPaying] = useState<{ b: Booking; msg: string } | null>(null);
   const now = Date.now();
+
+  useEffect(() => {
+    if (!cmd) return;
+    if (cmd.k === 'walkin') setWalkIn(true);
+    if (cmd.k === 'find' && cmd.v) { setRef(cmd.v); api.rpc<Booking>('desk_lookup', { p_club: club.id, p_ref: cmd.v }).then(setFound, (er) => { setFound(null); toast(errText(er), 'err'); }); }
+    if (cmd.k === 'today') setDate(localDate(0, club.timezone));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmd?.n]);
 
   async function act(b: Booking, fn: string, args: Record<string, unknown>, msg: string) {
     setBusy(b.id);
@@ -112,11 +156,11 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
             onClick={async () => { if (await ask({ title: t('Mark as no-show?'), body: t("{name} didn't come? Frees the court and their later bookings today.", { name: b.name || t('Guest') }), ok: t('No-show') }) !== null) noShow(b); }}>{t('No-show')}</button>
         </>}
         {b.status === 'confirmed' && <>
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, t('Checked in and paid'))}>{t('Check in + paid')}</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => setPaying({ b, msg: t('Checked in and paid') })}>{t('Check in + paid')}</button>
           <button className="btn sm" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: false }, t('Checked in'))}>{t('Check in')}</button>
         </>}
         {b.status === 'checked_in' && b.paid_status === 'unpaid' && (
-          <button className="btn sm accent" disabled={busy === b.id} onClick={() => act(b, 'check_in', { p_booking: b.id, p_paid: true }, t('Marked paid'))}>{t('Mark paid')}</button>
+          <button className="btn sm accent" disabled={busy === b.id} onClick={() => setPaying({ b, msg: t('Marked paid') })}>{t('Mark paid')}</button>
         )}
         {(b.status === 'confirmed' || b.status === 'checked_in') && e > now && (
           <button className="btn sm" disabled={busy === b.id} onClick={() => setMoving(b)}>{t('Move')}</button>
@@ -138,7 +182,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
   const Row = ({ b }: { b: Booking }) => {
     const s = new Date(b.start).getTime(), e = new Date(b.end).getTime();
     return (
-      <div className={`slotrow ${s <= now && now < e ? 'live' : ''}`} data-mm-tick>
+      <div className={`slotrow ${s <= now && now < e ? 'live' : ''}`}>
         <div className="t">{fmtTime(b.start).replace(' ', ' ')}<small>{t('{n} min', { n: (e - s) / 60e3 })}</small></div>
         <div className="stack" style={{ gap: 8 }}>
           <div className="spread" style={{ gap: 8 }}>
@@ -155,7 +199,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
 
   return (
     <>
-      <div className="kpis" data-mm={t('Stats')}>
+      <div className="kpis">
         <div className="kpi" style={{ ['--k' as any]: 'var(--sage-deep)' }}><b>{list.length}</b><span>{t('bookings')}</span></div>
         <div className="kpi" style={{ ['--k' as any]: 'var(--peri-deep)' }}><b>{Math.round((occ / openMin) * 100)}%</b><span>{t('courts used')}</span></div>
         <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{unpaid}</b><span>{t('to collect')}</span></div>
@@ -199,7 +243,7 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
               const blocks = (day.data?.blackouts ?? []).filter((x) => x.court_id === c.id).map((x) => ({ t: x.start, x }));
               const items = [...rows, ...blocks].sort((a, b) => a.t.localeCompare(b.t));
               return (
-                <div key={c.id} className="lane" data-mm={c.name}>
+                <div key={c.id} className="lane">
                   <div className={`court-head c${i % 2}`}><i />{c.name}<small>{t('{n} booked', { n: rows.length })}</small></div>
                   {items.length ? items.map((it) => 'b' in it ? <Row key={it.b.id} b={it.b} /> : (
                     <div key={it.x.id + it.x.start} className="slotrow block">
@@ -216,6 +260,18 @@ function Board({ date, setDate, day }: { date: string; setDate: (d: string) => v
         )}
 
       {walkIn && <WalkIn date={date} list={list} onClose={() => setWalkIn(false)} onDone={() => { setWalkIn(false); day.reload(true); }} />}
+      {paying && (
+        <Sheet onClose={() => setPaying(null)} title={t('Paid how?')}>
+          <div className="stack" style={{ gap: 14 }}>
+            <div className="spread"><span className="field-k">{paying.b.name || t('Guest')}</span><b className="num">{peso(toCollect(paying.b))}</b></div>
+            <div className="options methods" role="group" aria-label={t('Paid how?')}>
+              {METHODS.map((m) => (
+                <button key={m} type="button" className="option" onClick={() => { const p = paying; setPaying(null); act(p.b, 'check_in', { p_booking: p.b.id, p_paid: true, p_method: m }, `${p.msg} · ${t(METHOD_LABEL[m])}`); }}><b>{t(METHOD_LABEL[m])}</b></button>
+              ))}
+            </div>
+          </div>
+        </Sheet>
+      )}
       {moving && <Move b={moving} onClose={() => setMoving(null)} onDone={(r) => { setMoving(null); day.reload(true); if (found?.id === r.id) setFound(r); }} />}
     </>
   );
@@ -454,16 +510,38 @@ function Review({ day }: { day: ReturnType<typeof useLoad<Day>> }) {
 }
 const initials = (n?: string) => (n || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
-type Contact = { id: string; name: string; email: string | null; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; verified: boolean };
+type Contact = { id: string; name: string; email: string | null; phone: string | null; is_member: boolean; member_until: string | null; strikes: number; verified: boolean; bookings: number; accounts: number; same_phone?: string[] };
 
-function Members() {
+function Members({ cmd }: { cmd: Cmd | null }) {
   const { club, toast, ask } = useApp();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(cmd?.k === 'people' ? cmd.v ?? '' : '');
   const res = useLoad(() => api.rpc<Contact[]>('search_contacts', { p_club: club.id, p_q: q }), [q]);
   const [edit, setEdit] = useState<Contact | null>(null);
   const [until, setUntil] = useState('');
   const [csv, setCsv] = useState(false);
   const [promo, setPromo] = useState(false);
+  useEffect(() => {
+    if (!cmd) return;
+    if (cmd.k === 'people') setQ(cmd.v ?? '');
+    if (cmd.k === 'csv') setCsv(true);
+    if (cmd.k === 'promo') setPromo(true);
+  }, [cmd?.n]);
+
+  // one card per person: rows sharing a mobile number are probably one person with two emails
+  const groups: Contact[][] = [];
+  const seen = new Set<string>();
+  for (const c of res.data ?? []) {
+    if (seen.has(c.id)) continue;
+    const g = [c, ...(res.data ?? []).filter((o) => o.id !== c.id && c.same_phone?.includes(o.id))];
+    g.forEach((x) => seen.add(x.id));
+    groups.push(g);
+  }
+  async function merge(g: Contact[]) {
+    const [keep, ...rest] = [...g].sort((a, b) => (b.accounts - a.accounts) || (b.bookings - a.bookings));
+    if (await ask({ title: t('Merge into one person?'), body: [keep, ...rest].map((x) => x.email || x.name).join(' + '), ok: t('Merge'), danger: false }) === null) return;
+    try { for (const d of rest) await api.rpc('merge_contacts', { p_keep: keep.id, p_drop: d.id }); toast(t('Merged')); res.reload(true); }
+    catch (e) { toast(errText(e), 'err'); }
+  }
 
   async function save(c: Contact, d: string | null) {
     try { await api.rpc('set_member', { p_contact: c.id, p_until: d, p_ref: null }); toast(d ? t('Membership saved') : t('Membership removed')); setEdit(null); res.reload(true); }
@@ -479,17 +557,19 @@ function Members() {
       </div>
       {res.error ? <ErrorBox text={errText(res.error)} /> : res.loading && !res.data ? <Loading /> : !res.data?.length ? <div className="card"><Empty title={t('No one found')} /></div> : (
         <div className="list">
-          {res.data.map((c) => (
+          {groups.map((g) => { const c = g[0]; const strikes = g.reduce((s, x) => s + x.strikes, 0); return (
             <div key={c.id} className="person">
-              <div className={`avatar ${c.is_member ? 'm' : ''}`}>{initials(c.name)}</div>
+              <div className={`avatar ${g.some((x) => x.is_member) ? 'm' : ''}`}>{initials(c.name)}</div>
               <div>
                 <div className="row" style={{ gap: 8 }}><span style={{ fontFamily: 'var(--display)', fontWeight: 750 }}>{c.name || '—'}</span>
                   {c.is_member && <span className="tag peri">{c.member_until ? t('Member → {date}', { date: c.member_until }) : t('Member')}</span>}
-                  {c.strikes > 0 && <span className="tag rose">{t('{n} strikes', { n: c.strikes })}</span>}
+                  {strikes > 0 && <span className="tag rose">{t(strikes === 1 ? '{n} strike' : '{n} strikes', { n: strikes })}</span>}
+                  {g.length > 1 && <span className="tag">{t('{n} emails', { n: g.length })}</span>}
                 </div>
-                <div className="small muted">{[c.email, c.phone].filter(Boolean).join(' · ')}</div>
+                <div className="small muted">{[...g.map((x) => x.email).filter(Boolean), c.phone].filter(Boolean).join(' · ')}</div>
               </div>
               <div className="row actions">
+                {g.length > 1 && edit?.id !== c.id && <button className="btn sm" onClick={() => merge(g)}>{t('Merge')}</button>}
                 {edit?.id === c.id ? (
                   <>
                     <input type="date" className="input" style={{ height: 40, width: 160 }} value={until} onChange={(e) => setUntil(e.target.value)} aria-label={t('Member until')} />
@@ -501,7 +581,7 @@ function Members() {
                 )}
               </div>
             </div>
-          ))}
+          ); })}
         </div>
       )}
       {csv && <ImportCsv onClose={() => setCsv(false)} onDone={() => { setCsv(false); res.reload(true); }} />}
@@ -578,7 +658,7 @@ function Block({ onDone }: { onDone: () => void }) {
   const reset = () => setPlan(null);
 
   return (
-    <div className="card stack block-card" style={{ gap: 18 }} data-mm={t('Block courts')}>
+    <div className="card stack block-card" style={{ gap: 18 }}>
       <div className="options" role="group" aria-label={t('Courts')}>
         {club.courts.map((c) => (
           <button key={c.id} className="option" aria-checked={courts.includes(c.id)} role="checkbox"
@@ -631,7 +711,7 @@ function Block({ onDone }: { onDone: () => void }) {
 
 type ReportRow = { day: string; court: string; open_minutes: number; booked_minutes: number; bookings: number; online: number; no_shows: number; booked_cents: number };
 
-function Report() {
+function Report({ cmd }: { cmd: Cmd | null }) {
   const { club } = useApp();
   const [from, setFrom] = useState(shift(localDate(0), -27));
   const [to, setTo] = useState(localDate(0));
@@ -640,6 +720,9 @@ function Report() {
   const sum = (k: keyof ReportRow) => rows.reduce((s, x) => s + (x[k] as number), 0);
   const occ = sum('open_minutes') ? sum('booked_minutes') / sum('open_minutes') : 0;
   const n = sum('bookings');
+  const [wantCsv, setWantCsv] = useState(false);
+  useEffect(() => { if (cmd?.k === 'export_usage') setWantCsv(true); }, [cmd?.n]);
+  useEffect(() => { if (wantCsv && r.data) { setWantCsv(false); if (rows.length) downloadCSV(`tira_usage_${from}_${to}.csv`, rows); } }, [wantCsv, r.data]);
   const byDay = Object.values(rows.reduce<Record<string, { day: string; open: number; booked: number }>>((m, x) => {
     (m[x.day] ??= { day: x.day, open: 0, booked: 0 }); m[x.day].open += x.open_minutes; m[x.day].booked += x.booked_minutes; return m;
   }, {}));
@@ -662,7 +745,7 @@ function Report() {
             <div className="kpi" style={{ ['--k' as any]: 'var(--honey-deep)' }}><b>{n ? Math.round((sum('online') / n) * 100) : 0}%</b><span>{t('booked online')}</span></div>
             <div className="kpi" style={{ ['--k' as any]: 'var(--rose-deep)' }}><b>{n ? Math.round((sum('no_shows') / n) * 100) : 0}%</b><span>{t('no-shows')}</span></div>
           </div>
-          <div className="card" style={{ padding: '10px 22px' }} data-mm={t('Report')}>
+          <div className="card" style={{ padding: '10px 22px' }}>
             <table className="t">
               <tbody>
                 {byDay.slice().reverse().map((d) => {
@@ -752,7 +835,7 @@ function History() {
   };
   return (
     <div className="stack" style={{ gap: 18 }}>
-      <div className="toolbar" data-mm={t('Filters')}>
+      <div className="toolbar">
         <div className="row">
           <input type="date" className="input" style={{ height: 42, width: 170 }} value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label={t('From')} />
           <span className="faint">{t('to')}</span>
@@ -769,10 +852,10 @@ function History() {
       </div>
       {r.error ? <ErrorBox text={errText(r.error)} onRetry={() => r.reload()} /> : r.loading && !r.data ? <Loading /> : !rows.length ? <div className="card"><Empty title={t('Nothing logged')} /></div> : (
         Object.entries(days).map(([d, list]) => (
-          <div key={d} className="log" data-mm={fmtDay(d + 'T12:00:00+08:00')}>
+          <div key={d} className="log">
             <h3 className="log-day">{fmtDay(d + 'T12:00:00+08:00')}<span className="num faint">{list.length}</span></h3>
             {list.map((x) => (
-              <div key={x.id} className={`log-row ${BAD.has(x.action) ? 'bad' : ''}`} data-mm-tick>
+              <div key={x.id} className={`log-row ${BAD.has(x.action) ? 'bad' : ''}`}>
                 <span className="log-t num">{fmtTime(x.at)}</span>
                 <span className="log-a">{t(ACTION[x.action] ?? x.action)}</span>
                 <span className="log-w">{what(x) || '—'}{extra(x) && <span className="faint"> · {extra(x)}</span>}</span>

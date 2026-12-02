@@ -38,10 +38,10 @@ export function AppProvider({ club, children }: { club: Club; children: ReactNod
     try {
       let m = await api.rpc<Me>('me');
       // Signed in by the emailed link: finish the profile with what they typed before.
-      if (!m.profile || m.contact?.needs_consent || m.contact?.needs_details) {
+      if (!m.profile || m.contact?.needs_consent) {
         const p = readPending();
         if (p && p.consent && p.email === s.email.toLowerCase()) {
-          m = await ensureProfile(club.id, p.name, true, p.phone ?? null).catch(() => m);
+          m = await ensureProfile(club.id, p.name ?? '', true, p.phone ?? null).catch(() => m);
           if (p.promo && m.profile) m = await api.rpc<Me>('set_promo', { p_opt_in: true }).catch(() => m);
         }
       }
@@ -61,7 +61,7 @@ export function AppProvider({ club, children }: { club: Club; children: ReactNod
   const resolver = useRef<((r: string | null) => void) | null>(null);
   const ask = useCallback((o: AskOpts) => new Promise<string | null>((res) => { resolver.current?.(null); resolver.current = res; setAsking(o); }), []);
 
-  const needsFinish = !!session && !!me && (!me.profile || !!me.contact?.needs_consent || !!me.contact?.needs_details);
+  const needsFinish = !!session && !!me && (!me.profile || !!me.contact?.needs_consent);
 
   return (
     <C.Provider value={{ club, me, refreshMe, toast, ask }}>
@@ -73,13 +73,8 @@ export function AppProvider({ club, children }: { club: Club; children: ReactNod
   );
 }
 
-/** Shown when someone is signed in without a profile, consent, name or mobile number on file. */
-function FinishProfile({ club, me, onDone }: { club: string; me: Me | null; onDone: () => void }) {
-  const c = me?.contact;
-  const [name, setName] = useState(c?.name ?? '');
-  const [phone, setPhone] = useState(c?.phone ?? '');
-  const needConsent = !me?.profile || !!c?.needs_consent;
-  const [consent, setConsent] = useState(!needConsent);
+/** Shown when someone is signed in (e.g. by Google) but hasn't agreed to the privacy notice yet. */
+function FinishProfile({ club, onDone }: { club: string; me: Me | null; onDone: () => void }) {
   const [promo, setPromo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -87,14 +82,13 @@ function FinishProfile({ club, me, onDone }: { club: string; me: Me | null; onDo
     <div className="scrim">
       <form className="sheet stack" style={{ gap: 16 }} onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setErr('');
-        try { await ensureProfile(club, name, consent, phone); if (promo) await api.rpc('set_promo', { p_opt_in: true }).catch(() => undefined); onDone(); } catch (x) { setErr(errText(x)); setBusy(false); }
+        try { await ensureProfile(club, '', true, null); if (promo) await api.rpc('set_promo', { p_opt_in: true }).catch(() => undefined); onDone(); } catch (x) { setErr(errText(x)); setBusy(false); }
       }}>
-        <div className="sheet-head"><h2>{t('One last step')}</h2><button type="button" className="btn sm ghost" onClick={() => api.signOut()}>{t('Sign out')}</button></div>
-        <ProfileFields name={name} setName={setName} phone={phone} setPhone={setPhone} />
-        {needConsent && <ConsentCheck checked={consent} onChange={setConsent} />}
-        {needConsent && <PromoCheck checked={promo} onChange={setPromo} />}
+        <div className="sheet-head"><h2>{t('Welcome')}</h2><button type="button" className="btn sm ghost" onClick={() => api.signOut()}>{t('Sign out')}</button></div>
+        <PromoCheck checked={promo} onChange={setPromo} />
         {err && <div className="note err">{err}</div>}
-        <button className="btn primary lg block" disabled={busy || !consent || !name.trim() || !phoneOk(phone)}>{t('Continue')}</button>
+        <button className="btn primary lg block" disabled={busy}>{t('Continue')}</button>
+        <p className="tiny faint" style={{ margin: 0, textAlign: 'center' }}>{t('By continuing you agree to the')} <a href="#/privacy" target="_blank" rel="noreferrer">{t('privacy notice')}</a></p>
       </form>
     </div>
   );

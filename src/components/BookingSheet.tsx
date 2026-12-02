@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, deviceToken } from '../api';
-import { useApp } from '../ctx';
+import { ProfileFields, ensureProfile, phoneOk, useApp } from '../ctx';
 import { errText, fmtDayLong, fmtTime, peso, useNow, uuid, type Availability, type Booking } from '../lib';
 import { isPrimePick, lengthsThatFit, type Pick } from './CourtGrid';
 import { DpPay } from './DpPay';
@@ -16,7 +16,10 @@ export const ahead = (min: number) => (min >= 1440 && min % 1440 === 0 ? t('{n} 
 export function BookingSheet({ av, pick, onClose, onChanged }: {
   av: Availability; pick: Pick; onClose: () => void; onChanged: () => void;
 }) {
-  const { club, me } = useApp();
+  const { club, me, refreshMe } = useApp();
+  const [dName, setDName] = useState('');
+  const [dPhone, setDPhone] = useState('');
+  const needDetails = !!me?.contact && (!me.contact.name?.trim() || !me.contact.phone);
   const fits = lengthsThatFit(av, club, pick);
   const [minutes, setMinutes] = useState<number>(fits[0] ?? club.slot_minutes[0]);
   const [stage, setStage] = useState<Stage>('pick');
@@ -93,6 +96,7 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
     if (!booking) return;
     setBusy(true); setErr('');
     try {
+      if (needDetails) { await ensureProfile(club.id, dName || me?.contact?.name || '', false, dPhone || me?.contact?.phone || null); await refreshMe(); }
       const b = await api.rpc<Booking>('confirm_booking', { p_booking: booking.id });
       if (b.status === 'awaiting_dp') { setBooking(b); setStage('dp'); }
       else { setBookingRaw(b); setStage('done'); }
@@ -205,11 +209,12 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
 
         {stage === 'confirm' && (
           <>
+            {needDetails && <ProfileFields name={dName || me?.contact?.name || ''} setName={setDName} phone={dPhone || me?.contact?.phone || ''} setPhone={setDPhone} />}
             {err && <div className="note err">{err}</div>}
             {dpDue > 0 && <div className="note info"><span>{dpDue >= (booking?.price_cents ?? price)
               ? t('This slot is paid ahead: {fee} by GCash or Maya.', { fee: peso(dpDue) })
               : t('{fee} reservation fee by GCash or Maya, taken off your total', { fee: peso(dpDue) })}</span></div>}
-            <button className="btn accent lg block" onClick={confirm} disabled={busy}>
+            <button className="btn accent lg block" onClick={confirm} disabled={busy || (needDetails && (!(dName || me?.contact?.name || '').trim() || !phoneOk(dPhone || me?.contact?.phone || '')))}>
               {busy ? <Spinner /> : dpDue > 0 ? t('Pay {fee}', { fee: peso(dpDue) }) : `${t('Confirm')} · ${peso(booking?.price_cents ?? price)}`}
             </button>
             {!dpDue && <p className="muted tiny" style={{ textAlign: 'center' }}>{t('Pay at the desk · free cancellation up to {t} before', { t: ahead(club.cancel_cutoff_min) })}</p>}

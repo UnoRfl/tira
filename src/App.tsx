@@ -7,6 +7,7 @@ import { errText, useHash, type Club } from './lib';
 import { lang, setLang, t } from './i18n';
 import { Desk } from './pages/Desk';
 import { Help } from './pages/Help';
+import { Rate } from './pages/Rate';
 import { Home } from './pages/Home';
 import { MyBookings } from './pages/MyBookings';
 import { Privacy } from './pages/Privacy';
@@ -26,8 +27,8 @@ function Shell() {
   const [route] = useHash();
   const [signIn, setSignIn] = useState(false);
   const staff = me?.role === 'staff' || me?.role === 'owner';
-  const page = route.startsWith('/me') ? 'me' : route.startsWith('/desk') ? 'desk' : route.startsWith('/privacy') ? 'privacy' : route.startsWith('/help') ? 'help' : 'home';
-  useEffect(() => { document.title = ({ home: `${club.name} · ${t('Book a court')}`, me: `${t('My bookings')} · ${club.name}`, desk: `${t('Desk')} · ${club.name}`, privacy: `${t('Privacy')} · ${club.name}`, help: `${t('Help & FAQ')} · ${club.name}` } as Record<string, string>)[page]; }, [page, club.name]);
+  const page = route.startsWith('/me') ? 'me' : route.startsWith('/desk') ? 'desk' : route.startsWith('/privacy') ? 'privacy' : route.startsWith('/help') ? 'help' : route.startsWith('/rate/') ? 'rate' : 'home';
+  useEffect(() => { document.title = ({ home: `${club.name} · ${t('Book a court')}`, me: `${t('My bookings')} · ${club.name}`, desk: `${t('Desk')} · ${club.name}`, privacy: `${t('Privacy')} · ${club.name}`, help: `${t('Help & FAQ')} · ${club.name}`, rate: `${t('Rate your game')} · ${club.name}` } as Record<string, string>)[page]; }, [page, club.name]);
 
   return (
     <>
@@ -61,6 +62,7 @@ function Shell() {
           {page === 'desk' && <Desk />}
           {page === 'privacy' && <Privacy />}
           {page === 'help' && <Help />}
+          {page === 'rate' && <Rate />}
         </Guard>
       </main>
       <footer>

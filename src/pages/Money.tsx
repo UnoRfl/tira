@@ -4,11 +4,12 @@ import type { Cmd } from '../components/DeskSearch';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
 import { GrowthView } from './Growth';
+import { Changes, Setup } from './MoneySetup';
 import { LOCALE, t } from '../i18n';
 import { downloadCSV, errText, fmtDay, fmtTime, localDate, peso, useLoad } from '../lib';
 
-export type MoneyView = 'overview' | 'growth' | 'ledger' | 'close' | 'expenses' | 'equipment';
-const VIEWS: Record<MoneyView, string> = { overview: 'Overview', growth: 'Growth', ledger: 'Ledger', close: 'Daily close', expenses: 'Expenses', equipment: 'Equipment' };
+export type MoneyView = 'overview' | 'growth' | 'ledger' | 'close' | 'expenses' | 'equipment' | 'changes' | 'setup';
+const VIEWS: Record<MoneyView, string> = { overview: 'Overview', growth: 'Growth', ledger: 'Ledger', close: 'Daily close', expenses: 'Expenses', equipment: 'Equipment', changes: 'Changes', setup: 'Setup' };
 const CATS = ['equipment', 'repairs', 'utilities', 'staff', 'rent', 'supplies', 'marketing', 'fees', 'other'] as const;
 const CAT_LABEL: Record<string, string> = { equipment: 'Equipment', repairs: 'Repairs', utilities: 'Utilities', staff: 'Staff pay', rent: 'Rent', supplies: 'Supplies',
   marketing: 'Marketing', fees: 'Bank + app fees', other: 'Other', refunds: 'Refunds' };
@@ -66,7 +67,7 @@ export function Money({ view, setView, cmd }: { view: MoneyView; setView: (v: Mo
       <div className="chips" role="tablist" aria-label={t('Money')}>
         {(Object.keys(VIEWS) as MoneyView[]).map((k) => <button key={k} type="button" className="chip" aria-pressed={view === k} onClick={() => setView(k)}>{t(VIEWS[k])}</button>)}
       </div>
-      {view !== 'close' && view !== 'equipment' && (
+      {view !== 'close' && view !== 'equipment' && view !== 'setup' && (
         <div className="toolbar">
           <div className="seg" role="group" aria-label={t('Period')}>
             {Object.keys(PRESET_LABEL).map((k) => <button key={k} type="button" aria-pressed={preset === k} onClick={() => choose(k)}>{t(PRESET_LABEL[k])}</button>)}
@@ -75,6 +76,7 @@ export function Money({ view, setView, cmd }: { view: MoneyView; setView: (v: Mo
             <input type="date" className="input" style={{ height: 42, width: 160 }} value={range[0]} max={range[1]} onChange={(e) => { if (e.target.value) { setPreset(''); setRange([e.target.value, range[1]]); } }} aria-label={t('From')} />
             <span className="faint">{t('to')}</span>
             <input type="date" className="input" style={{ height: 42, width: 160 }} value={range[1]} min={range[0]} onChange={(e) => { if (e.target.value) { setPreset(''); setRange([range[0], e.target.value]); } }} aria-label={t('To')} />
+            <ReportButtons from={range[0]} to={range[1]} />
           </div>
         </div>
       )}
@@ -84,7 +86,24 @@ export function Money({ view, setView, cmd }: { view: MoneyView; setView: (v: Mo
       {view === 'close' && <DailyClose />}
       {view === 'expenses' && <Expenses from={range[0]} to={range[1]} cmd={cmd} />}
       {view === 'equipment' && <Equipment cmd={cmd} />}
+      {view === 'changes' && <Changes from={range[0]} to={range[1]} />}
+      {view === 'setup' && <Setup from={range[0]} to={range[1]} />}
     </div>
+  );
+}
+
+function ReportButtons({ from, to }: { from: string; to: string }) {
+  const { club, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const excel = async () => {
+    setBusy(true);
+    try { await (await import('../report')).downloadReport(club, from, to); } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button className="btn sm" style={{ height: 42 }} disabled={busy} onClick={excel}>{busy ? <Spinner /> : t('Export Excel')}</button>
+      <button className="btn sm ghost no-print" style={{ height: 42 }} onClick={() => window.print()}>{t('Print / PDF')}</button>
+    </>
   );
 }
 

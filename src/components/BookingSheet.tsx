@@ -210,6 +210,7 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
         {stage === 'confirm' && (
           <>
             {needDetails && <ProfileFields name={dName || me?.contact?.name || ''} setName={setDName} phone={dPhone || me?.contact?.phone || ''} setPhone={setDPhone} />}
+            {booking && <CodeField booking={booking} onChange={(b) => setBookingRaw(b)} />}
             {err && <div className="note err">{err}</div>}
             {dpDue > 0 && <div className="note info"><span>{dpDue >= (booking?.price_cents ?? price)
               ? t('This slot is paid ahead: {fee} by GCash or Maya.', { fee: peso(dpDue) })
@@ -226,5 +227,33 @@ export function BookingSheet({ av, pick, onClose, onChanged }: {
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Discount code: hidden behind a link until wanted; price on the slot card updates when it applies. */
+function CodeField({ booking, onChange }: { booking: Booking; onChange: (b: Booking) => void }) {
+  const [open, setOpen] = useState(!!booking.discount_code);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function apply(c: string) {
+    setBusy(true); setErr('');
+    try { onChange(await api.rpc<Booking>('apply_code', { p_booking: booking.id, p_code: c })); setCode(''); }
+    catch (e) { setErr(errText(e)); }
+    finally { setBusy(false); }
+  }
+  if (booking.discount_code) return (
+    <div className="spread code-on"><span>{t('Code {code}', { code: booking.discount_code })} · <b className="num">−{peso((booking.list_cents ?? booking.price_cents) - booking.price_cents)}</b></span>
+      <button type="button" className="btn sm ghost" disabled={busy} onClick={() => apply('')}>{t('Remove')}</button></div>
+  );
+  if (!open) return <button type="button" className="linkish" onClick={() => setOpen(true)}>{t('Have a code?')}</button>;
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (code.trim()) apply(code); }}>
+        <input className="input grow" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder={t('Discount code')} aria-label={t('Discount code')} autoCapitalize="characters" />
+        <button className="btn" disabled={busy || !code.trim()}>{busy ? <Spinner /> : t('Apply')}</button>
+      </form>
+      {err && <div className="note err">{err}</div>}
+    </div>
   );
 }

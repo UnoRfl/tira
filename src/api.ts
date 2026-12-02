@@ -61,7 +61,7 @@ function demoBackend(): Backend {
   try { sess = JSON.parse(localStorage.getItem('demo_session') || 'null'); } catch { /* none */ }
 
   async function open(fresh = false): Promise<PGlite> {
-    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, fix12, fix13, fix14, seed, demo, demoDp, clubSet, demoMoney, demoGrowth] = await Promise.all([
+    const [{ PGlite }, { btree_gist }, shim, init, fix, fix4, fix7, fix8, fix9, fix10, fix12, fix13, fix14, fix15, seed, demo, demoDp, clubSet, demoMoney, demoGrowth, demoBasics] = await Promise.all([
       import('@electric-sql/pglite'),
       import('@electric-sql/pglite/contrib/btree_gist'),
       import('./db/shim.sql?raw'),
@@ -75,12 +75,14 @@ function demoBackend(): Backend {
       import('../supabase/migrations/20261128000012_history_reasons_promo.sql?raw'),
       import('../supabase/migrations/20261203000013_money_signin_merge.sql?raw'),
       import('../supabase/migrations/20261203000014_growth.sql?raw'),
+      import('../supabase/migrations/20261203000015_club_basics.sql?raw'),
       import('../supabase/seed.sql?raw'),
       import('./db/demo-seed.sql?raw'),
       import('./db/demo-dp.sql?raw'),
       import('./db/club-settings.sql?raw'),
       import('./db/demo-money.sql?raw'),
       import('./db/demo-growth.sql?raw'),
+      import('./db/demo-basics.sql?raw'),
     ]);
     const name = 'idb://court-booking-demo';
     if (fresh) await new Promise((r) => { const q = indexedDB.deleteDatabase('/pglite/court-booking-demo'); q.onsuccess = q.onerror = q.onblocked = r; });
@@ -107,10 +109,12 @@ function demoBackend(): Backend {
     await db.exec(fix12.default);
     await db.exec(fix13.default);
     await db.exec(fix14.default);
+    await db.exec(fix15.default);
     await db.exec(demoDp.default);
     await db.exec(clubSet.default);
     await db.exec(demoMoney.default);
     await db.exec(demoGrowth.default);
+    await db.exec(demoBasics.default);
     return db;
   }
   const db = () => (dbp ??= open());

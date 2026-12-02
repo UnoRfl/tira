@@ -2,7 +2,7 @@ import { api } from '../api';
 import { Empty, ErrorBox, Loading } from '../components/Sheet';
 import { useApp } from '../ctx';
 import { LOCALE, t } from '../i18n';
-import { downloadCSV, errText, useLoad } from '../lib';
+import { downloadCSV, errText, fmtDay, useLoad } from '../lib';
 
 type Month = { m: string; open_hours: number; played_hours: number; games: number; online: number; players: number; new_players: number;
   bookings: number; no_shows: number; cancels: number; signups: number };
@@ -138,6 +138,32 @@ export function GrowthView({ from, to }: { from: string; to: string }) {
               <td className="num">{pc(m.cancels, m.bookings)}%</td><td className="num">{m.signups}</td></tr>))}</tbody>
         </table>
       </Panel>
+      <Ratings from={from} to={to} />
     </div>
+  );
+}
+
+type Fb = { count: number; avg: number; by_star: Record<string, number>; recent: { stars: number; comment: string; at: string; who: string | null; ref_code: string }[] };
+
+/** After-game star ratings from the follow-up email. */
+function Ratings({ from, to }: { from: string; to: string }) {
+  const { club } = useApp();
+  const r = useLoad(() => api.rpc<Fb>('feedback_summary', { p_club: club.id, p_from: from, p_to: to }), [from, to]);
+  if (!r.data) return null;
+  const f = r.data;
+  return (
+    <Panel title={t('Player ratings')} aside={f.count ? <b className="num">{Number(f.avg).toFixed(1)} ★ · {t('{n} ratings', { n: f.count })}</b> : undefined}>
+      {!f.count ? <Empty title={t('No ratings yet')} /> : (
+        <div className="stack" style={{ gap: 16 }}>
+          <div className="star-bars">{[5, 4, 3, 2, 1].map((s) => { const n = f.by_star[s] ?? 0; return (
+            <div key={s} className="star-bar"><span>{s} ★</span><span className="track"><i style={{ width: `${pc(n, f.count)}%` }} /></span><b className="num">{n}</b></div>); })}</div>
+          {f.recent.filter((x) => x.comment).length > 0 && (
+            <div className="list">{f.recent.filter((x) => x.comment).map((x, i) => (
+              <div key={i} className="quote"><b>{'★'.repeat(x.stars)}</b> <span>{x.comment}</span>
+                <div className="small faint">{[x.who, x.ref_code, fmtDay(x.at)].filter(Boolean).join(' · ')}</div></div>))}</div>
+          )}
+        </div>
+      )}
+    </Panel>
   );
 }

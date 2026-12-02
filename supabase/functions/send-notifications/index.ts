@@ -2,19 +2,26 @@
 // Woken every minute by pg_cron (migration 000006) with the private notify key in the body.
 // Holds no database key: it calls claim/finish_notification with the public publishable key,
 // and those refuse to work without the notify key. Gmail SMTP over 465 (25/587 are blocked on Edge).
-// Secrets (set by hand in the dashboard): GMAIL_USER, GMAIL_APP_PASSWORD.
+// Secrets (set by hand in the dashboard): GMAIL_USER, GMAIL_APP_PASSWORD; optional SEMAPHORE_API_KEY (+ SEMAPHORE_SENDER) turns on SMS.
+// Reports (weekly / monthly / "send now") carry the Excel workbook built by ../_shared/workbook.ts.
 import nodemailer from 'npm:nodemailer@6.9.16';
+import ExcelJS from 'npm:exceljs@4.4.0';
+import { buildWorkbook, reportFileName } from '../_shared/workbook.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? 'https://bloavrswkwhfrotpsswq.supabase.co';
 const PUBLIC_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? 'sb_publishable_e-ywTqlKIjKu6f8xx8cZHQ_AHfPIdO2';
 const SITE = 'https://unorfl.github.io/tira/';
 const GMAIL_USER = Deno.env.get('GMAIL_USER');
 const GMAIL_PASS = Deno.env.get('GMAIL_APP_PASSWORD');
+const SMS_KEY = Deno.env.get('SEMAPHORE_API_KEY');
+const SMS_SENDER = Deno.env.get('SEMAPHORE_SENDER');
 
 type Note = {
-  id: number; kind: string; email: string; name: string | null; club: string; timezone: string;
+  id: number; kind: string; email: string; name: string | null; phone?: string | null; club: string; club_id: string; timezone: string;
   payload: {
-    ref_code: string; court_name: string; start: string; end: string; price_cents: number; currency: string; from?: { start: string };
+    token?: string; title?: string; key?: string; to?: string; period?: string;
+    receipt_no?: string; label?: string; amount_cents?: number; method?: string; at?: string;
+    ref_code: string; court_name: string; start: string; end: string; price_cents: number; currency: string; from?: any;
     dp_cents?: number; dp_status?: string; gcash_name?: string; gcash_number?: string; pay_by?: string; strikes?: number; limit?: number; refund_by?: string;
     reason?: string; subject?: string; body?: string;
   };
@@ -66,8 +73,98 @@ ${paras}
   return { subject, html, text };
 }
 
+type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: Uint8Array; contentType: string }[] };
+const pesoAmt = (c: number) => `₱${((c ?? 0) / 100).toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+/** Black card, headline, paragraphs, optional rows table and button: everything that isn't a booking ticket. */
+function card(subject: string, title: string, paras: string[], opts: { rows?: [string, string][]; button?: { label: string; href: string }; extra?: string; foot?: string } = {}): Mail {
+  const p = paras.map((x) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#c9cac2;">${esc(x)}</p>`).join('');
+  const rows = opts.rows?.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;border-top:1px solid #33362f;">${opts.rows.map(([k, v]) =>
+    `<tr><td style="padding:10px 0;border-bottom:1px solid #33362f;font-size:14px;color:#a7a99f;">${esc(k)}</td><td align="right" style="padding:10px 0;border-bottom:1px solid #33362f;font-size:14px;font-weight:700;color:#f4f1e8;">${esc(v)}</td></tr>`).join('')}</table>` : '';
+  const btn = opts.button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;"><tr><td bgcolor="#c8f169" style="background:#c8f169;">
+<a href="${opts.button.href}" style="display:inline-block;padding:15px 22px;font-family:${B};font-size:13px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#0a0b09;text-decoration:none;">${esc(opts.button.label)} &rarr;</a></td></tr></table>` : '';
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Inter+Tight:wght@500;700&display=swap" rel="stylesheet"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#eeeadf;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eeeadf;"><tr><td align="center" style="padding:36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+<tr><td style="padding:0 2px 16px;font-family:${D};font-size:30px;line-height:1;font-weight:900;letter-spacing:0.5px;color:#0a0b09;">TIRA<span style="display:inline-block;width:9px;height:9px;border-radius:9px;background:#c8f169;vertical-align:top;margin:-3px 0 0 3px;"></span></td></tr>
+<tr><td bgcolor="#0a0b09" style="background:#0a0b09;padding:32px 28px 30px;font-family:${B};color:#f4f1e8;">
+<h1 style="margin:0 0 22px;font-family:${D};font-size:40px;line-height:0.95;font-weight:900;text-transform:uppercase;letter-spacing:0.3px;color:#f4f1e8;">${esc(title)}</h1>
+${p}${rows}${opts.extra ?? ''}${btn}
+</td></tr>
+<tr><td style="padding:18px 2px 0;font-family:${B};font-size:12px;line-height:1.5;color:#5e6058;">${esc(opts.foot ?? 'KM 19, 316 Real St., Talon Uno, Las Piñas City · Reply to reach the desk')}</td></tr>
+</table></td></tr></table></body></html>`;
+  const text = [title, '', ...paras, ...(opts.rows ?? []).map(([k, v]) => `${k}: ${v}`), opts.button ? `\n${opts.button.label}: ${opts.button.href}` : ''].join('\n');
+  return { subject, html, text };
+}
+
+const METHOD_NAME: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', bank: 'Bank transfer', card: 'Card', other: 'Other' };
+
+async function composeOther(n: Note, key: string): Promise<Mail | null> {
+  const p = n.payload as any;
+  if (n.kind === 'receipt') {
+    const at = new Date(p.at ?? Date.now()).toLocaleString('en-PH', { timeZone: n.timezone, dateStyle: 'long', timeStyle: 'short' });
+    const rows: [string, string][] = [['Receipt no.', p.receipt_no], ['Date', at], ['For', p.label + (p.ref_code ? ` · booking ${p.ref_code}` : '')]];
+    if (p.court_name && p.start) rows.push(['Game', `${p.court_name}, ${when(n, p.start).day} ${when(n, p.start).time}`]);
+    rows.push(['Paid by', METHOD_NAME[p.method] ?? p.method], ['Amount', pesoAmt(p.amount_cents)]);
+    return card(`Receipt ${p.receipt_no}: ${pesoAmt(p.amount_cents)} to ${n.club}`, 'Payment received',
+      [`Thanks${n.name ? ', ' + n.name.split(' ')[0] : ''}. Here is your receipt.`],
+      { rows, foot: 'Acknowledgement receipt from the club, not a BIR official receipt; ask the desk if you need one. KM 19, 316 Real St., Talon Uno, Las Piñas City.' });
+  }
+  if (n.kind === 'waitlist_open') {
+    const w = when(n, p.start);
+    return card(`A court opened up: ${w.day} ${w.time}`, 'A court just opened up',
+      [`${p.court_name} is free on ${w.day}, ${w.time}${w.end ? ' – ' + w.end : ''}, the time you were waiting for. First to book gets it.`],
+      { button: { label: 'Book it now', href: SITE } });
+  }
+  if (n.kind === 'rate') {
+    const w = when(n, p.start);
+    const stars = [1, 2, 3, 4, 5].map((s) => `<a href="${SITE}#/rate/${p.token}?s=${s}" style="display:inline-block;margin:0 6px 8px 0;padding:10px 12px;background:#1b1d19;color:#c8f169;font-size:20px;line-height:1;text-decoration:none;">${'★'.repeat(s)}</a>`).join('');
+    return card(`How was your game on ${w.day}?`, 'How was your game?',
+      [`${p.court_name}, ${w.day} at ${w.time}. Tap a rating. It takes two seconds and helps the club.`],
+      { extra: `<div style="margin:0 0 6px;">${stars}</div>` });
+  }
+  if (n.kind === 'alert') {
+    return card(`Tira alert: ${p.title}`, p.title ?? 'Alert', [p.body ?? ''], { button: { label: 'Open the desk', href: `${SITE}#/desk` }, foot: 'You get these as a Tira owner.' });
+  }
+  if (n.kind === 'report') {
+    const d = await rpc<any>('report_data', { p_key: key, p_club: n.club_id, p_from: p.from, p_to: p.to });
+    const f = d.finance, g = d.growth;
+    const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+    const chg = (a: number, b: number) => (b ? ` (${a >= b ? '+' : ''}${Math.round(((a - b) / Math.abs(b)) * 100)}% vs before)` : '');
+    const range = `${new Date(p.from + 'T12:00:00Z').toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: 'UTC' })} – ${new Date(p.to + 'T12:00:00Z').toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`;
+    const rows: [string, string][] = [
+      ['Money in', pesoAmt(f.totals.in) + chg(f.totals.in, f.prev.in)], ['Money out', pesoAmt(f.totals.out)], ['Net', pesoAmt(f.totals.net) + chg(f.totals.net, f.prev.net)],
+      ['Courts used', `${pct(f.play.hours, f.play.open_hours)} (${f.play.hours} of ${f.play.open_hours} h)`], ['Games played', String(f.play.bookings)],
+      ['Players', `${g.players.active} (${g.players.new} new)`], ['No-shows', pct(g.range.no_show, g.range.confirmed)],
+    ];
+    if (d.feedback?.count) rows.push(['Rating', `${Number(d.feedback.avg).toFixed(1)} / 5 (${d.feedback.count})`]);
+    rows.push(['Booked ahead', pesoAmt(f.open.ahead)]);
+    const bytes = await buildWorkbook(ExcelJS, d);
+    const m = card(`${p.title ?? 'Report'}: ${range} · ${pesoAmt(f.totals.in)} in`, p.title ?? 'Report',
+      [`${d.club.name}, ${range}. The full report is attached as an Excel file.`],
+      { rows, button: { label: 'Open Money', href: `${SITE}#/desk` }, foot: 'Sent by Tira to the club owners and the report emails they set.' });
+    m.attachments = [{ filename: reportFileName(d), content: bytes, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }];
+    return m;
+  }
+  return null;
+}
+
+/** SMS where timing matters. Semaphore, PH numbers; off unless SEMAPHORE_API_KEY is set. */
+async function sms(n: Note) {
+  if (!SMS_KEY || !n.phone || !['reminder', 'waitlist_open'].includes(n.kind)) return;
+  const p = n.payload as any; const w = when(n, p.start);
+  const text = n.kind === 'reminder'
+    ? `${n.club}: see you today at ${w.time}, ${p.court_name}. Code ${p.ref_code}. Can't make it? Cancel at ${SITE}#/me`
+    : `${n.club}: ${p.court_name} just opened up ${w.day} ${w.time}. First to book gets it: ${SITE}`;
+  const body = new URLSearchParams({ apikey: SMS_KEY, number: n.phone.replace(/\D/g, ''), message: text.slice(0, 300), ...(SMS_SENDER ? { sendername: SMS_SENDER } : {}) });
+  await fetch('https://api.semaphore.co/api/v4/messages', { method: 'POST', body }).catch(() => {});
+}
+
 function compose(n: Note) {
   if (n.kind === 'promo') return composePromo(n);
+  if (['receipt', 'waitlist_open', 'rate', 'alert', 'report'].includes(n.kind)) return null;
   const p = n.payload;
   const why = p.reason ? ` Reason: ${p.reason}.`.replace(/\.\.$/, '.') : '';
   const w = when(n, p.start);
@@ -157,9 +254,11 @@ Deno.serve(async (req) => {
   const mail = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: GMAIL_USER, pass: GMAIL_PASS } });
   let sent = 0, failed = 0;
   for (const n of notes) {
-    const m = compose(n);
     try {
-      if (m) await mail.sendMail({ from: { name: n.club || 'Tira', address: GMAIL_USER }, to: n.email, subject: m.subject, html: m.html, text: m.text });
+      const m: Mail | null = compose(n) ?? await composeOther(n, key);
+      if (m) await mail.sendMail({ from: { name: n.club || 'Tira', address: GMAIL_USER }, to: n.email, subject: m.subject, html: m.html, text: m.text,
+                                   attachments: m.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) });
+      await sms(n);
       await rpc('finish_notification', { p_key: key, p_id: n.id, p_error: null });
       sent++;
     } catch (e) {

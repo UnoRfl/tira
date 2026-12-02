@@ -19,6 +19,7 @@ const FIX10 = read('../supabase/migrations/20261128000010_owner_answers.sql');
 const FIX12 = read('../supabase/migrations/20261128000012_history_reasons_promo.sql');
 const FIX13 = read('../supabase/migrations/20261203000013_money_signin_merge.sql');
 const FIX14 = read('../supabase/migrations/20261203000014_growth.sql');
+const FIX15 = read('../supabase/migrations/20261203000015_club_basics.sql');
 const CLUB_SET = read('../src/db/club-settings.sql');
 const SEED = read('../supabase/seed.sql');
 
@@ -89,6 +90,7 @@ beforeEach(async () => {
   await db.exec(FIX12);
   await db.exec(FIX13);
   await db.exec(FIX14);
+  await db.exec(FIX15);
   await db.exec(SEED);
 });
 
@@ -548,7 +550,7 @@ describe('down payment (GCash/Maya, desk confirms)', () => {
     expect(await errOf(call(a, 'verify_dp', { p_booking: h.id }))).toBe('staff_only');
     const v = await call(staff, 'verify_dp', { p_booking: h.id });
     expect(v).toMatchObject({ status: 'confirmed', dp_status: 'verified', paid_status: 'unpaid' });
-    expect(await kinds(h.id)).toEqual(['dp_due', 'booking_confirmed']);
+    expect(await kinds(h.id)).toEqual(['dp_due', 'receipt', 'booking_confirmed']);
     const day = await call(staff, 'desk_day', { p_club: CLUB, p_date: TOMORROW });
     expect(day.dp_queue.map((x: any) => x.id)).toEqual([h2.id]);
   });
@@ -852,5 +854,141 @@ describe('growth (000014)', () => {
     expect(sumMonths('games')).toBe(4);
     expect(sumMonths('new_players')).toBe(2);
     expect(sumMonths('no_shows')).toBe(1);
+  });
+});
+
+describe('club basics (000015)', () => {
+  const key = async () => ((await db.query(`select value from private.settings where key = 'notify_key'`)).rows[0] as any).value as string;
+  const notes = async (kind: string) => (await db.query<any>(`select * from public.notifications where kind = $1 order by id`, [kind])).rows;
+  const cid = async (w: Who) => (await db.query<{ c: string }>(`select contact_id c from public.profiles where id = $1`, [w!.sub])).rows[0].c;
+
+  it('a package sale is money in once; paying a game from it takes hours, not money, and receipts go out', async () => {
+    const owner = await user('o5@x.test', 'owner'); const desk = await user('d5@x.test', 'staff'); const p = await user('p5@x.test');
+    const pk = await call(owner, 'save_package', { p_club: CLUB, p_id: null, p_name: '10 hours', p_hours: 10, p_price_cents: 450000, p_valid_days: 90 });
+    expect(await errOf(call(desk, 'save_package', { p_club: CLUB, p_id: null, p_name: 'x', p_hours: 1, p_price_cents: 1, p_valid_days: 9 }))).toBe('owner_only');
+    const s = await call(desk, 'record_sale', { p_club: CLUB, p_kind: 'package', p_ref: pk.id, p_qty: 1, p_contact: await cid(p), p_method: 'gcash' });
+    expect(s.amount_cents).toBe(450000);
+    const h = await call(p, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    await call(p, 'confirm_booking', { p_booking: h.id });
+    const ci = await call(desk, 'check_in', { p_booking: h.id, p_paid: true, p_method: 'package' });
+    expect(ci.paid_method).toBe('package');
+    expect((await call(p, 'contact_wallet', { p_contact: await cid(p) })).packages[0].hours_left).toBe(9);
+    const today = manilaDate(0), tmr = manilaDate(1);
+    const f = await call(owner, 'finance_overview', { p_club: CLUB, p_from: today, p_to: tmr });
+    expect(f.totals.in).toBe(450000);
+    const r = await notes('receipt');
+    expect(r.length).toBe(1);
+    expect(r[0].payload.receipt_no).toBe('TR-000001');
+    // shop sale with stock
+    const pr = await call(owner, 'save_product', { p_club: CLUB, p_id: null, p_name: 'Ball', p_kind: 'shop', p_price_cents: 15000, p_stock: 2 });
+    await call(desk, 'record_sale', { p_club: CLUB, p_kind: 'shop', p_ref: pr.id, p_qty: 2, p_contact: null, p_method: 'cash' });
+    expect(await errOf(call(desk, 'record_sale', { p_club: CLUB, p_kind: 'shop', p_ref: pr.id, p_qty: 1, p_contact: null, p_method: 'cash' }))).toBe('out_of_stock');
+    // membership extends member_until
+    await call(owner, 'set_membership_price', { p_club: CLUB, p_month_cents: 100000 });
+    const m = await call(desk, 'record_sale', { p_club: CLUB, p_kind: 'membership', p_ref: '3', p_qty: 1, p_contact: await cid(p), p_method: 'cash' });
+    expect(m.amount_cents).toBe(300000);
+    expect((await call(p, 'contact_wallet', { p_contact: await cid(p) })).is_member).toBe(true);
+  });
+
+  it('discount codes lower the price, respect dates and max uses', async () => {
+    const owner = await user('o6@x.test', 'owner'); const p = await user('p6@x.test'); const q = await user('q6@x.test');
+    await call(owner, 'save_discount', { p_club: CLUB, p_id: null, p_code: 'opening20', p_kind: 'percent', p_value: 20, p_starts: null, p_ends: null, p_max_uses: 1, p_active: true, p_note: '' });
+    const h = await call(p, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    expect(await errOf(call(p, 'apply_code', { p_booking: h.id, p_code: 'NOPE' }))).toBe('code_bad');
+    const b = await call(p, 'apply_code', { p_booking: h.id, p_code: 'Opening20' });
+    expect(b.price_cents).toBe(Math.round(h.price_cents * 0.8));
+    expect(b.discount_code).toBe('OPENING20');
+    await call(p, 'confirm_booking', { p_booking: h.id });
+    const h2 = await call(q, 'hold_slot', { p_court: C2, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    expect(await errOf(call(q, 'apply_code', { p_booking: h2.id, p_code: 'OPENING20' }))).toBe('code_bad');
+    const list = await call(owner, 'list_discounts', { p_club: CLUB });
+    expect(list[0].uses).toBe(1);
+    expect(list[0].given_cents).toBe(h.price_cents - b.price_cents);
+  });
+
+  it('owners invite staff by email; a shift expects the float plus cash taken, and alerts when off', async () => {
+    const owner = await user('o7@x.test', 'owner');
+    expect((await call(owner, 'set_staff', { p_club: CLUB, p_email: 'new7@x.test', p_role: 'staff' })).pending).toBe(true);
+    const s = await user('new7@x.test');
+    expect((await call(s, 'me', {})).role).toBe('staff');
+    await call(s, 'open_shift', { p_club: CLUB, p_opening_cents: 100000 });
+    expect(await errOf(call(s, 'open_shift', { p_club: CLUB, p_opening_cents: 0 }))).toBe('shift_open');
+    const w = await call(s, 'walk_in', { p_court: C2, p_start: at(TOMORROW, '11:00'), p_minutes: 60, p_name: 'Walk', p_phone: '', p_email: '', p_client_request_id: randomUUID() });
+    await call(s, 'check_in', { p_booking: w.id, p_paid: true, p_method: 'cash' });
+    const ms = await call(s, 'my_shift', { p_club: CLUB });
+    expect(ms.expected).toBe(100000 + w.price_cents);
+    const c = await call(s, 'close_shift', { p_club: CLUB, p_counted_cents: 100000, p_note: '' });
+    expect(c.diff).toBe(-w.price_cents);
+    const al = await notes('alert');
+    expect(al.length).toBe(1);
+    expect(al[0].payload.title).toContain('short');
+    expect((await call(owner, 'list_staff', { p_club: CLUB })).shifts.length).toBe(1);
+  });
+
+  it('waitlisted players are told when the slot frees, once', async () => {
+    const a = await user('a8@x.test'); const b = await user('b8@x.test');
+    const h = await call(a, 'hold_slot', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_client_request_id: randomUUID() });
+    await call(a, 'confirm_booking', { p_booking: h.id });
+    await call(b, 'join_waitlist', { p_club: CLUB, p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60 });
+    expect((await call(b, 'my_waitlist', {})).length).toBe(1);
+    await call(a, 'cancel_booking', { p_booking: h.id, p_reason: null });
+    const n = await notes('waitlist_open');
+    expect(n.length).toBe(1);
+    expect(n[0].payload.court_name).toBe('Court 1');
+    expect((await call(b, 'my_waitlist', {}))[0].notified).toBe(true);
+  });
+
+  it('repeating bookings skip clashes and can be stopped', async () => {
+    const desk = await user('d9@x.test', 'staff'); const a = await user('a9@x.test');
+    const wk2 = new Date(new Date(at(TOMORROW, '10:00')).getTime() + 7 * 86400e3).toISOString();
+    await call(desk, 'walk_in', { p_court: C1, p_start: wk2, p_minutes: 60, p_name: 'Other', p_phone: '', p_email: '', p_client_request_id: randomUUID() });
+    void a;
+    const plan = await call(desk, 'plan_series', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_weeks: 3 });
+    expect(plan.map((x: any) => x.ok)).toEqual([true, false, true]);
+    const s = await call(desk, 'create_series', { p_court: C1, p_start: at(TOMORROW, '10:00'), p_minutes: 60, p_weeks: 3, p_name: 'Tuesday group', p_phone: '', p_email: '' });
+    expect([s.made, s.skipped]).toEqual([2, 1]);
+    expect((await call(desk, 'cancel_series', { p_series: s.series_id, p_reason: '' })).cancelled).toBe(2);
+  });
+
+  it('ratings: one link per game, anyone with the token can rate; owners see the average', async () => {
+    const owner = await user('o10@x.test', 'owner'); const p = await user('p10@x.test');
+    await db.query(
+      `insert into public.bookings (ref_code, club_id, contact_id, court_id, slot, status, price_cents, currency, client_request_id)
+       values ('RT1', $1, $2, $3, tstzrange(now() - interval '3 hours', now() - interval '2 hours'), 'completed', 50000, 'PHP', gen_random_uuid())`,
+      [CLUB, await cid(p), C1]);
+    await db.query(`select public.queue_followups()`); await db.query(`select public.queue_followups()`);
+    const r = await notes('rate');
+    expect(r.length).toBe(1);
+    const token = r[0].payload.token;
+    expect((await call(null, 'feedback_info', { p_token: token })).ref_code).toBe('RT1');
+    expect(await errOf(call(null, 'submit_feedback', { p_token: token, p_stars: 9, p_comment: '' }))).toBe('stars_bad');
+    await call(null, 'submit_feedback', { p_token: token, p_stars: 4, p_comment: 'Nice nets' });
+    const fs = await call(owner, 'feedback_summary', { p_club: CLUB, p_from: manilaDate(-1), p_to: manilaDate(0) });
+    expect(Number(fs.avg)).toBe(4);
+    expect(fs.recent[0].comment).toBe('Nice nets');
+  });
+
+  it('reports go to owners + report emails; report_data needs the key; health alerts fire', async () => {
+    const owner = await user('o11@x.test', 'owner');
+    await call(owner, 'set_report_settings', { p_club: CLUB, p_emails: ['Investor@Fund.test', 'bad', 'o11@x.test'], p_alert_till_cents: 20000 });
+    const q = await call(owner, 'send_report_now', { p_club: CLUB, p_from: manilaDate(-7), p_to: manilaDate(-1) });
+    expect(q.queued).toBe(2);
+    const claimed = await call(null, 'claim_notifications', { p_key: await key(), p_limit: 20 });
+    expect(claimed.filter((x: any) => x.kind === 'report').map((x: any) => x.email).sort()).toEqual(['investor@fund.test', 'o11@x.test']);
+    expect(await errOf(call(null, 'report_data', { p_key: 'nope', p_club: CLUB, p_from: manilaDate(-7), p_to: manilaDate(-1) }))).toBe('bad_key');
+    const rd = await call(null, 'report_data', { p_key: await key(), p_club: CLUB, p_from: manilaDate(-7), p_to: manilaDate(-1) });
+    expect(rd.finance.totals).toBeTruthy();
+    expect(rd.growth.months.length).toBe(12);
+    // after report_data, a plain call is still not an owner
+    const desk = await user('d11@x.test', 'staff');
+    expect(await errOf(call(desk, 'finance_overview', { p_club: CLUB, p_from: manilaDate(0), p_to: manilaDate(0) }))).toBe('owner_only');
+    await db.query(`select public.report_health('backup', false, 'pg_dump failed')`);
+    await db.query(`insert into public.health_checks (club_id, name, ok, at) values ($1, 'site', false, now() - interval '5 minutes')`, [CLUB]);
+    await db.query(`select public.report_health('site', false, 'HTTP 503')`);
+    await db.query(`select public.check_alerts()`); await db.query(`select public.check_alerts()`);
+    const keys = (await notes('alert')).map((x: any) => x.payload.key).sort();
+    expect(keys).toEqual(['backup_stale', 'site_down']);
+    const changes = await call(owner, 'money_changes', { p_club: CLUB, p_from: manilaDate(0), p_to: manilaDate(0) });
+    expect(changes.some((x: any) => x.action === 'report_emails')).toBe(true);
   });
 });

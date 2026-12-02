@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api } from '../api';
 import { BookingSheet } from '../components/BookingSheet';
+import { WaitSheet } from '../components/WaitSheet';
 import { CourtGrid, cellStates, markFetched, type Pick } from '../components/CourtGrid';
 import { Empty, ErrorBox } from '../components/Sheet';
 import { Rally, glowMove } from '../components/Rally';
@@ -14,6 +15,7 @@ export function Home() {
   const today = localDate(0, club.timezone);
   const [date, setDate] = useState(today);
   const [pick, setPick] = useState<Pick | null>(null);
+  const [wait, setWait] = useState<Pick | null>(null);
   const windowDays = me?.contact?.is_member ? club.member_window_days : club.public_window_days;
 
   const { data: av, error, loading, reload } = useLoad(
@@ -92,7 +94,7 @@ export function Home() {
             : after ? <Empty title={t('Closed for today')}>{t('Pick another day above.')}</Empty>
             : av && <div>
               {locked && <div className="note info" style={{ marginBottom: 14 }}><span>{t('Members book up to {m} days ahead. Everyone else, up to {p}.', { m: club.member_window_days, p: club.public_window_days })}</span></div>}
-              <CourtGrid av={av} club={club} pick={pick} onPick={(p) => (locked ? toast(t('Members only this far ahead'), 'info') : setPick(p))} onMine={() => { location.hash = '/me'; }} />
+              <CourtGrid av={av} club={club} pick={pick} onPick={(p) => (locked ? toast(t('Members only this far ahead'), 'info') : setPick(p))} onMine={() => { location.hash = '/me'; }} onTaken={(p) => (locked ? undefined : setWait(p))} />
             </div>}
           <div className="legend" aria-hidden>
             <span><i className="l-open" />{t('Open')}</span>
@@ -131,6 +133,7 @@ export function Home() {
       )}
       </div>
 
+      {wait && av && <WaitSheet pick={wait} courtName={av.courts[wait.courtIdx]?.name ?? ''} onClose={() => setWait(null)} />}
       {pick && av && (
         <BookingSheet av={av} pick={pick} onClose={() => { setPick(null); reload(true); todayAv.reload(true); }} onChanged={quiet} />
       )}

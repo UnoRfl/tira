@@ -5,7 +5,7 @@ import { ahead } from '../components/BookingSheet';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { SignIn } from '../components/SignIn';
 import { useApp } from '../ctx';
-import { REASONS, STATUS_LABEL, errText, fmtTime, peso, useLoad, type Booking } from '../lib';
+import { REASONS, STATUS_LABEL, errText, fmtDay, fmtTime, peso, useLoad, type Booking } from '../lib';
 import { LOCALE, t } from '../i18n';
 
 export function MyBookings() {
@@ -131,6 +131,7 @@ export function MyBookings() {
               {upcoming.length ? <div className="list">{upcoming.map((b) => <Item key={b.id} b={b} />)}</div>
                 : <div className="card"><Empty title={t('Nothing booked yet')}><a href="#/" className="link">{t('Find an open court')}</a></Empty></div>}
             </div>
+            <Extras />
             {past.length > 0 && (
               <div className="stack">
                 <h3>{t('History')}</h3>
@@ -145,5 +146,45 @@ export function MyBookings() {
         </Sheet>
       )}
     </section>
+  );
+}
+
+type Wallet = { member_until: string | null; is_member: boolean; packages: { name: string; hours_total: number; hours_left: number; expires_on: string }[] };
+type Wait = { id: string; start: string; end: string; court_name: string | null; notified: boolean };
+
+/** Package hours, membership, and slots they're waiting on. Shows nothing when there's nothing. */
+function Extras() {
+  const { me, club, toast } = useApp();
+  const cid = me?.contact?.id;
+  const w = useLoad(() => (cid ? api.rpc<Wallet>('contact_wallet', { p_contact: cid }) : Promise.resolve(null as unknown as Wallet)), [cid]);
+  const q = useLoad(() => api.rpc<Wait[]>('my_waitlist', {}), []);
+  const pk = w.data?.packages ?? [];
+  const waits = q.data ?? [];
+  if (!pk.length && !w.data?.is_member && !waits.length) return null;
+  return (
+    <div className="stack">
+      {(pk.length > 0 || w.data?.is_member) && <h3>{t('Your plan')}</h3>}
+      {(pk.length > 0 || w.data?.is_member) && (
+        <div className="list">
+          {w.data?.is_member && w.data.member_until && <div className="card spread"><b>{t('Member')}</b><span className="muted small">{t('until {date}', { date: fmtDay(w.data.member_until + 'T12:00:00+08:00') })}</span></div>}
+          {pk.map((p, i) => (
+            <div key={i} className="card spread"><span><b>{p.name}</b> <span className="muted small">· {t('use by {date}', { date: fmtDay(p.expires_on + 'T12:00:00+08:00') })}</span></span>
+              <b className="num">{t('{n} h left', { n: Number(p.hours_left) })}</b></div>
+          ))}
+        </div>
+      )}
+      {waits.length > 0 && <h3>{t('Waiting for')}</h3>}
+      {waits.length > 0 && (
+        <div className="list">
+          {waits.map((x) => (
+            <div key={x.id} className="card spread">
+              <span><b>{fmtTime(x.start, club.timezone)}</b> <span className="muted small">· {fmtDay(x.start)} · {x.court_name ?? t('Any court')}</span></span>
+              {x.notified ? <a className="btn sm accent" href="#/">{t('It opened, book it')}</a>
+                : <button className="btn sm" onClick={async () => { try { await api.rpc('leave_waitlist', { p_id: x.id }); q.reload(true); } catch (e) { toast(errText(e), 'err'); } }}>{t('Stop waiting')}</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

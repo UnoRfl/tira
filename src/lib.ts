@@ -28,6 +28,7 @@ export type Booking = {
   dp_cents?: number; dp_status?: DpStatus; dp_ref?: string | null; dp_at?: string | null; released_later?: number;
   pay_to?: { name: string; number: string; qr: string } | null;
   contact_id?: string; name?: string; email?: string; phone?: string; is_member?: boolean; strikes?: number;
+  list_cents?: number | null; discount_code?: string | null; paid_method?: string | null; series_id?: string | null; package_hours?: number;
 };
 export type Me = {
   user_id: string | null; profile: boolean; role?: 'player' | 'staff' | 'owner';
@@ -100,6 +101,23 @@ const ERR: Record<string, string> = {
   bad_password: 'Wrong email or password.',
   no_account: 'No account with that email.',
   weak_password: 'Use at least 8 characters.',
+  code_bad: 'That code doesn’t work.',
+  code_too_late: 'Codes can only be added before paying.',
+  no_package: 'No package hours left for this game.',
+  out_of_stock: 'Out of stock.',
+  contact_required: 'Pick the person first.',
+  shift_open: 'Your shift is already open.',
+  no_shift: 'Open a shift first.',
+  email_bad: 'Check the email address.',
+  cannot_demote_self: 'You can’t remove your own owner access.',
+  waitlist_full: 'You’re waiting on 5 slots already.',
+  slot_past: 'That time has passed.',
+  bad_weeks: 'Pick 2 to 26 weeks.',
+  nothing_free: 'None of those weeks are free.',
+  stars_bad: 'Pick 1 to 5 stars.',
+  bad_range: 'Pick a shorter period.',
+  too_many: 'Up to 20 emails.',
+  code_used: 'Code already exists.',
 };
 export const errText = (e: any) => (ERR[e?.code] ? t(ERR[e.code]) : t(navigator.onLine ? 'Something went wrong. Try again.' : 'You’re offline.'));
 

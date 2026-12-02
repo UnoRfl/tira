@@ -12,6 +12,7 @@ const TAB_ITEMS: Record<Tab, { label: string; words: string }> = {
   board: { label: 'Today', words: 'board bookings courts schedule check in ngayon' },
   dp: { label: 'Fees', words: 'reservation fee gcash refunds' },
   review: { label: 'Review', words: 'no-show no show strikes' },
+  shop: { label: 'Sell', words: 'shop sell sales rental paddle balls drinks package membership shift cash benta' },
   members: { label: 'Members', words: 'people players customers contacts' },
   block: { label: 'Block courts', words: 'blackout tournament repairs close' },
   history: { label: 'History', words: 'log audit activity' },
@@ -42,6 +43,7 @@ export function DeskSearch({ tabs, owner, onRun }: { tabs: Tab[]; owner: boolean
       { label: t('Export usage CSV'), group: act, words: 'report download excel', cmd: { k: 'export_usage', tab: 'report' } },
       { label: t('Desk password'), group: act, words: 'set change password login', cmd: { k: 'password' } },
       { label: t('Sign out'), group: act, words: 'logout log out', cmd: { k: 'signout' } },
+      { label: t('Start or end shift'), group: act, words: 'shift cash count drawer open close', cmd: { k: 'tab', tab: 'shop' } },
     );
     if (owner) items.push(
       { label: t('Overview'), group: money, words: 'money profit summary dashboard', cmd: { k: 'tab', tab: 'money', money: 'overview' } },
@@ -52,6 +54,10 @@ export function DeskSearch({ tabs, owner, onRun }: { tabs: Tab[]; owner: boolean
       { label: t('Add expense'), group: money, words: 'money cost bill spend new', cmd: { k: 'add_expense', tab: 'money', money: 'expenses' } },
       { label: t('Equipment'), group: money, words: 'money gear nets paddles balls costing assets', cmd: { k: 'tab', tab: 'money', money: 'equipment' } },
       { label: t('Add equipment'), group: money, words: 'money gear new costing', cmd: { k: 'add_gear', tab: 'money', money: 'equipment' } },
+      { label: t('Changes'), group: money, words: 'money change log audit who changed edits history investors', cmd: { k: 'tab', tab: 'money', money: 'changes' } },
+      { label: t('Setup'), group: money, words: 'staff accounts roles products packages membership price discount promo codes reports emails alerts backup health', cmd: { k: 'tab', tab: 'money', money: 'setup' } },
+      { label: t('Discount codes'), group: money, words: 'promo code discount voucher', cmd: { k: 'tab', tab: 'money', money: 'setup' } },
+      { label: t('Staff accounts'), group: money, words: 'staff desk login role invite', cmd: { k: 'tab', tab: 'money', money: 'setup' } },
     );
     return items;
   }, [tabs, owner]);

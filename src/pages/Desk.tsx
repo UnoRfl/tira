@@ -3,6 +3,7 @@ import { api } from '../api';
 import { SetPassword, SignIn } from '../components/SignIn';
 import { DeskSearch, type Cmd } from '../components/DeskSearch';
 import { Money, type MoneyView } from './Money';
+import { Shop, ShiftBar } from './Shop';
 import { dpLine } from '../components/DpPay';
 import { Empty, ErrorBox, Loading, Sheet, Spinner } from '../components/Sheet';
 import { useApp } from '../ctx';
@@ -12,10 +13,10 @@ import {
 } from '../lib';
 
 type Day = { bookings: Booking[]; blackouts: { court_id: string; start: string; end: string; reason: string; id: string }[]; needs_review: Booking[]; dp_queue?: Booking[]; refunds?: Booking[] };
-export type Tab = 'board' | 'dp' | 'review' | 'members' | 'block' | 'history' | 'report' | 'money';
-export const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', members: 'Members', block: 'Block courts', history: 'History', report: 'Report', money: 'Money' };
+export type Tab = 'board' | 'dp' | 'review' | 'shop' | 'members' | 'block' | 'history' | 'report' | 'money';
+export const TABS: Record<Tab, string> = { board: 'Today', dp: 'Fees', review: 'Review', shop: 'Sell', members: 'Members', block: 'Block courts', history: 'History', report: 'Report', money: 'Money' };
 const METHODS = ['cash', 'gcash', 'maya', 'bank', 'card'] as const;
-export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', bank: 'Bank', card: 'Card', other: 'Other' };
+export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', bank: 'Bank', card: 'Card', other: 'Other', package: 'Package' };
 const toCollect = (b: Booking) => b.price_cents - (b.dp_status === 'verified' ? b.dp_cents ?? 0 : 0);
 
 export function Desk() {
@@ -60,9 +61,11 @@ export function Desk() {
           ))}
         </div>
       </div>
+      <ShiftBar />
       {tab === 'board' && <Board date={date} setDate={setDate} day={day} cmd={cmd} />}
       {tab === 'dp' && <DpDesk day={day} />}
       {tab === 'review' && <Review day={day} />}
+      {tab === 'shop' && <Shop />}
       {tab === 'members' && <Members cmd={cmd} />}
       {tab === 'block' && <Block onDone={() => day.reload(true)} />}
       {tab === 'history' && <History />}
@@ -189,7 +192,7 @@ function Board({ date, setDate, day, cmd }: { date: string; setDate: (d: string)
             <span className="who">{b.name || t('Guest')} {b.is_member && <span className="tag peri">M</span>} {!!b.strikes && <span className="tag rose">{b.strikes}×</span>}</span>
             <span className={`status ${b.status}`}>{STATUS_LABEL[b.status]}</span>
           </div>
-          <div className="meta"><b>{b.ref_code}</b> · {b.paid_status === 'unpaid' ? t('{amount} to collect', { amount: peso(toCollect(b)) }) : t('{amount} paid', { amount: peso(b.price_cents) })}{b.source === 'desk' ? ` · ${t('walk-in')}` : ''}</div>
+          <div className="meta"><b>{b.ref_code}</b> · {b.paid_status === 'unpaid' ? t('{amount} to collect', { amount: peso(toCollect(b)) }) : t('{amount} paid', { amount: peso(b.price_cents) })}{b.source === 'desk' ? ` · ${t('walk-in')}` : ''}{b.discount_code ? ` · ${b.discount_code}` : ''}{b.series_id ? ` · ${t('weekly')}` : ''}{b.paid_method === 'package' ? ` · ${t('package')}` : ''}</div>
           {dpLine(b) && <div className="meta">{dpLine(b)}{b.dp_ref ? ` · ${t('ref {ref}', { ref: b.dp_ref })}` : ''}</div>}
           <Actions b={b} />
         </div>
@@ -265,8 +268,9 @@ function Board({ date, setDate, day, cmd }: { date: string; setDate: (d: string)
           <div className="stack" style={{ gap: 14 }}>
             <div className="spread"><span className="field-k">{paying.b.name || t('Guest')}</span><b className="num">{peso(toCollect(paying.b))}</b></div>
             <div className="options methods" role="group" aria-label={t('Paid how?')}>
-              {METHODS.map((m) => (
-                <button key={m} type="button" className="option" onClick={() => { const p = paying; setPaying(null); act(p.b, 'check_in', { p_booking: p.b.id, p_paid: true, p_method: m }, `${p.msg} · ${t(METHOD_LABEL[m])}`); }}><b>{t(METHOD_LABEL[m])}</b></button>
+              {[...((paying.b.package_hours ?? 0) >= (new Date(paying.b.end).getTime() - new Date(paying.b.start).getTime()) / 36e5 ? ['package'] : []), ...METHODS].map((m) => (
+                <button key={m} type="button" className="option" onClick={() => { const p = paying; setPaying(null); act(p.b, 'check_in', { p_booking: p.b.id, p_paid: true, p_method: m }, `${p.msg} · ${t(METHOD_LABEL[m])}`); }}>
+                  <b>{t(METHOD_LABEL[m])}</b>{m === 'package' && <span>{t('{n} h left', { n: Number(paying.b.package_hours) })}</span>}</button>
               ))}
             </div>
           </div>
@@ -326,6 +330,17 @@ function WalkIn({ date, list, onClose, onDone }: { date: string; list: Booking[]
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [rid] = useState(uuid);
+  const [weeks, setWeeks] = useState(1);
+  const [plan, setPlan] = useState<{ start: string; ok: boolean; why: string | null }[] | null>(null);
+  useEffect(() => {
+    setPlan(null);
+    if (weeks < 2 || !start) return;
+    let live = true;
+    api.rpc<{ start: string; ok: boolean; why: string | null }[]>('plan_series', { p_court: court, p_start: manilaISO(date, start), p_minutes: minutes, p_weeks: weeks })
+      .then((p) => { if (live) setPlan(p); }, () => undefined);
+    return () => { live = false; };
+  }, [weeks, court, start, minutes, date]);
+  const clashes = plan?.filter((x) => !x.ok) ?? [];
   // starting within 15 min → checked in on the spot; later → a normal booking to check in on arrival
   const startsNow = !!start && new Date(manilaISO(date, start)).getTime() <= Date.now() + 15 * 60e3;
   // same person already on a court at an overlapping time (groups do book both courts, so warn only)
@@ -338,6 +353,10 @@ function WalkIn({ date, list, onClose, onDone }: { date: string; list: Booking[]
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
+      if (weeks > 1) {
+        const r = await api.rpc<{ made: number; skipped: number }>('create_series', { p_court: court, p_start: manilaISO(date, start), p_minutes: minutes, p_weeks: weeks, p_name: name, p_phone: phone, p_email: '' });
+        toast(r.skipped ? t('{n} weeks booked · {m} skipped', { n: r.made, m: r.skipped }) : t('{n} weeks booked', { n: r.made })); onDone(); return;
+      }
       const b = await api.rpc<Booking>('walk_in', { p_court: court, p_start: manilaISO(date, start), p_minutes: minutes, p_name: name, p_phone: phone, p_email: '', p_client_request_id: rid });
       toast(t('Walk-in booked · {code}', { code: b.ref_code })); onDone();
     } catch (er) { setErr(errText(er)); setBusy(false); }
@@ -359,9 +378,18 @@ function WalkIn({ date, list, onClose, onDone }: { date: string; list: Booking[]
         </div>
         <label className="field"><span>{t('Name')}</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <label className="field"><span>{t('Phone')}</span><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+        <label className="field"><span>{t('Repeat')}</span>
+          <select className="input" value={weeks} onChange={(e) => setWeeks(+e.target.value)}>
+            <option value={1}>{t('Just once')}</option>
+            {[4, 8, 12, 26].map((n) => <option key={n} value={n}>{t('Every week for {n} weeks', { n })}</option>)}
+          </select>
+        </label>
+        {weeks > 1 && plan && (clashes.length
+          ? <div className="note warn"><span>{t('Taken, will skip: {dates}', { dates: clashes.map((x) => fmtDay(x.start)).join(', ') })}</span></div>
+          : <div className="note info"><span>{t('All {n} weeks are free.', { n: weeks })}</span></div>)}
         {clash && <div className="note warn"><span>{t('{name} already has {court} at {time}.', { name: clash.name || t('Guest'), court: clash.court_name, time: fmtTime(clash.start) })}</span></div>}
         {err && <div className="note err">{err}</div>}
-        <button className="btn primary lg block" disabled={busy || !name.trim() || !start}>{busy ? <Spinner /> : t(startsNow ? 'Book and check in · {price}' : 'Book · {price}', { price: peso((club.price_per_hour_cents * minutes) / 60) })}</button>
+        <button className="btn primary lg block" disabled={busy || !name.trim() || !start}>{busy ? <Spinner /> : weeks > 1 ? t('Book {n} weeks', { n: plan ? plan.filter((x) => x.ok).length : weeks }) : t(startsNow ? 'Book and check in · {price}' : 'Book · {price}', { price: peso((club.price_per_hour_cents * minutes) / 60) })}</button>
       </form>
     </Sheet>
   );

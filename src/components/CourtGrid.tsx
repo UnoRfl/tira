@@ -29,10 +29,7 @@ export function cellStates(av: Availability, club: Club) {
 
 const WORD: Record<string, string> = { taken: tx('Booked'), held: tx('On hold'), block: tx('Closed'), mine: tx('Your booking') };
 
-function PortraitGrid({ av, club, pick, onPick, onMine }: {
-  av: Availability; club: Club; pick: Pick | null;
-  onPick: (p: Pick) => void; onMine: (bookingId: string) => void;
-}) {
+function PortraitGrid({ av, club, pick, onPick, onMine, onTaken }: GridProps) {
   const { times, cols } = cellStates(av, club);
   const freeLeft = cols.map((col) => col.filter((s) => s.kind === 'free' && !s.past).length);
   return (
@@ -67,7 +64,8 @@ function PortraitGrid({ av, club, pick, onPick, onMine }: {
               }
               if (s.kind !== 'free' || s.past) {
                 return (
-                  <button key={ci} disabled aria-label={`${label}: ${s.past ? tx('past') : WORD[s.kind]}`}
+                  <button key={ci} disabled={s.past || s.kind === 'block' || !onTaken} aria-label={`${label}: ${s.past ? tx('past') : WORD[s.kind]}`}
+                    onClick={() => onTaken?.({ courtIdx: ci, courtId: av.courts[ci].id, start: iso })}
                     className={`cell ${s.kind === 'free' ? '' : `taken ${s.kind}`} ${shape} ${s.first ? '' : 'cont'} ${s.past ? 'past' : ''}`}>
                     {s.past || !s.first ? '' : WORD[s.kind]}
                   </button>
@@ -101,14 +99,14 @@ function useWide() {
   return wide;
 }
 
-type GridProps = { av: Availability; club: Club; pick: Pick | null; onPick: (p: Pick) => void; onMine: (bookingId: string) => void };
+type GridProps = { av: Availability; club: Club; pick: Pick | null; onPick: (p: Pick) => void; onMine: (bookingId: string) => void; onTaken?: (p: Pick) => void };
 
 /** Portrait (phones): courts side by side, time runs down. Landscape (laptops): courts as rows, time runs across. */
 export function CourtGrid(props: GridProps) {
   return useWide() ? <Timeline {...props} /> : <PortraitGrid {...props} />;
 }
 
-function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
+function Timeline({ av, club, pick, onPick, onMine, onTaken }: GridProps) {
   const { times, cols } = cellStates(av, club);
   const g = club.granularity * 60e3;
   const start = times[0], end = times[times.length - 1] + g;
@@ -149,7 +147,8 @@ function Timeline({ av, club, pick, onPick, onMine }: GridProps) {
                 if (s.kind !== 'free' || s.past) {
                   const word = s.past ? tx('Past') : WORD[s.kind];
                   return (
-                    <button key={r} disabled title={word} aria-label={`${label}: ${word}`}
+                    <button key={r} disabled={s.past || s.kind === 'block' || !onTaken} title={word} aria-label={`${label}: ${word}`}
+                      onClick={() => onTaken?.({ courtIdx: ci, courtId: c.id, start: iso })}
                       className={`tc ${s.kind === 'free' ? 'free' : `taken ${s.kind}`} ${shape} ${s.past ? 'past' : ''}`} />
                   );
                 }

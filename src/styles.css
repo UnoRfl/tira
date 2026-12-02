@@ -241,11 +241,11 @@ select.input { appearance: none; padding-right: 40px; background-image: linear-g
 
 .over { position: relative; z-index: 2; background: var(--bg); box-shadow: 0 -24px 48px -12px rgba(0, 0, 0, .55); }
 .ticker { background: linear-gradient(90deg, #c8f169, #8eea72 50%, #5be38a); color: var(--black); overflow: hidden; white-space: nowrap; }
-.ticker-run { display: inline-flex; padding: 12px 0; font: 800 1.25rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; animation: ticker 140s linear infinite; }
+.ticker-run { display: inline-flex; padding: 12px 0; font: 800 1.25rem/1 var(--display); text-transform: uppercase; letter-spacing: .02em; animation: ticker 140s linear infinite; will-change: transform; backface-visibility: hidden; }
 .ticker-run > span { padding-right: 36px; } /* spacing on items, not gap, so both halves are exactly equal */
 .ticker-run i { font-style: normal; opacity: .45; }
 @keyframes ticker { to { transform: translateX(-50%); } }
-@media (max-width: 760px) { .ticker-run { font-size: 1rem; padding: 9px 0; } .ticker-run > span { padding-right: 24px; } }
+@media (max-width: 760px) { .ticker-run { font-size: 1rem; padding: 9px 0; animation-duration: 70s; } .ticker-run > span { padding-right: 24px; } }
 
 /* ── booking section ── */
 .section { padding-block: clamp(44px, 7vw, 80px); }
@@ -579,6 +579,8 @@ textarea.input.prose { font-family: var(--body); font-size: .95rem; min-height: 
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* the live court strip is the one thing that keeps moving (slowly): phones in battery saver report reduced motion */
+@media (prefers-reduced-motion: reduce) { .ticker-run { animation: ticker 200s linear infinite !important; } }
 
 /* ── desk: staff gate, "go to" search, paid-how sheet (2026-12-03) ── */
 .staff-gate { max-width: 460px; margin-inline: auto; }
@@ -684,3 +686,55 @@ textarea.input.prose { font-family: var(--body); font-size: .95rem; min-height: 
 
 /* growth: retention cells shade by share */
 .cohort td[style] { background: color-mix(in oklab, var(--volt) calc(var(--a) * 70%), transparent); }
+
+/* club basics: codes, rating stars, waitlist taps, selling, shifts */
+.linkish { background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink-2); font-weight: 600; font-size: .86rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair); }
+.code-on { padding: 10px 12px; box-shadow: inset 0 0 0 1px var(--volt); background: color-mix(in srgb, var(--volt) 8%, var(--surface)); }
+.code-on b { font-family: var(--mono); letter-spacing: .06em; }
+.cell.taken:not(:disabled), .tc.taken:not(:disabled) { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .cell.taken:not(:disabled):hover, .tc.taken:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink-3); } }
+.stars { display: flex; gap: 6px; }
+.stars button { width: 52px; height: 52px; border: 0; background: var(--surface-2); color: var(--ink-3); font-size: 1.7rem; cursor: pointer; transition: transform .2s var(--spring), background .2s, color .2s; }
+.stars button.on { background: var(--volt); color: var(--black); }
+.stars button:active { transform: scale(.9); }
+.shiftbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: .86rem; box-shadow: inset 0 0 0 1px var(--hair-2); }
+.shiftbar.on { box-shadow: inset 3px 0 0 var(--volt), inset 0 0 0 1px var(--hair-2); }
+.sell-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.sell { display: grid; gap: 4px; align-content: start; text-align: left; padding: 14px 16px; min-height: 120px; border: 0; cursor: pointer; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow .2s; }
+.sell .k { font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.sell b { font: 800 1.45rem/1 var(--display); text-transform: uppercase; }
+.sell .num { font-weight: 700; color: var(--accent-ink); }
+.sell.package { background: linear-gradient(160deg, color-mix(in srgb, var(--volt) 10%, var(--surface)), var(--surface) 60%); }
+.sell:disabled { cursor: not-allowed; opacity: .5; }
+@media (hover: hover) and (pointer: fine) { .sell:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink-2); } }
+.stepper { display: flex; align-items: center; gap: 14px; }
+.stepper .btn { width: 46px; padding: 0; font-size: 1.3rem; }
+.stepper b { font: 800 1.8rem var(--display); min-width: 2ch; text-align: center; }
+.picked { display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-shadow: inset 0 0 0 1px var(--hair); }
+.picked .btn { margin-left: auto; }
+.pick-list { display: grid; box-shadow: inset 0 0 0 1px var(--hair); margin-top: 4px; }
+.pick-list button { display: flex; gap: 10px; align-items: baseline; padding: 10px 12px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; border-top: 1px solid var(--hair-2); }
+.pick-list button:first-child { border-top: 0; }
+@media (hover: hover) and (pointer: fine) { .pick-list button:hover { background: var(--surface-2); } }
+tr.voided td { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--hair); }
+.tag.volt { color: var(--black); background: var(--volt); box-shadow: none; }
+.avatar.bad { box-shadow: inset 0 0 0 1px #ff8a7a; color: #ff8a7a; }
+.star-bars { display: grid; gap: 6px; max-width: 460px; }
+.star-bar { display: grid; grid-template-columns: 38px 1fr 40px; align-items: center; gap: 10px; font-size: .82rem; }
+.star-bar .track { height: 8px; background: var(--hair-2); }
+.star-bar .track i { display: block; height: 100%; background: var(--volt); }
+.star-bar b { text-align: right; }
+.quote { padding: 10px 0; border-top: 1px solid var(--hair-2); }
+.quote b { color: var(--accent-ink); letter-spacing: .05em; }
+
+@media print {
+  .top, .tabs, .toolbar, .chips, .no-print, .shiftbar, .dsearch, .toasts { display: none !important; }
+  body, .card { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+  .money-panel { break-inside: avoid; }
+}
+@media (max-width: 760px) {
+  .sell-grid { grid-template-columns: 1fr 1fr; }
+  .sell { min-height: 100px; padding: 12px; }
+  .sell b { font-size: 1.2rem; }
+  .stars button { width: 46px; height: 46px; }
+}
